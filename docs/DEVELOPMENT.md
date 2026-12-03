@@ -56,7 +56,7 @@ For Ollama `gpt-oss:*` models, the app uses a model-specific request path: strea
 
 Use `LLM_PROVIDER=openai` only when `OPENAI_API_KEY` is configured in `.env.local` or deployment secrets.
 
-Use `LLM_PROVIDER=gemini` for Google's Gemini API. The default `GEMINI_MODEL` is `gemini-2.5-flash`, which has a Gemini Developer API free tier. Set `GEMINI_MODEL=gemini-2.5-flash-lite` if you want the smaller free-tier model for faster prompt harness experiments. If `OPENAI_API_KEY` or `GEMINI_API_KEY` is already exported in your shell, `.env.local` only needs `LLM_PROVIDER` and any model override; do not copy secret values into `.env.local` unless you need them loaded by the dev server.
+Use `LLM_PROVIDER=gemini` for Google's Gemini API. The default `GEMINI_MODEL` is `gemini-3.5-flash-lite`, which offers generous Gemini Developer API free-tier limits (15 RPM, 500 RPD) for interactive development and prompt harness runs. If `OPENAI_API_KEY` or `GEMINI_API_KEY` is already exported in your shell, `.env.local` only needs `LLM_PROVIDER` and any model override; do not copy secret values into `.env.local` unless you need them loaded by the dev server.
 
 See [Gemini API guide](GEMINI.md) for free-tier model recommendations and prompt harness usage.
 
@@ -72,7 +72,7 @@ Curator personality is now selected in-app from `Curator persona` next to `LLM s
 - `npm run sync:public:push`: run the same sync, then push the public repo's `main` branch to its `origin`.
 - `npm run test`: run Vitest tests.
 - `npm run prompt:harness`: run live playlist-generation prompt evals against the configured LLM provider.
-- `npm run eval:cross-cutting`: run the dated cross-workflow evaluation pack for generation, review, replace, compression, and discovery-radius comparisons.
+- `npm run eval:cross-cutting`: run the cross-workflow evaluation pack for generation, review, replace, compression, and discovery-radius comparisons. See [Cross-cutting evaluation](CROSS_CUTTING_EVAL.md).
 - `npm run typecheck`: run TypeScript checks.
 - `npm run lint`: run ESLint.
 - `npm run build`: build the static frontend used by the desktop app.

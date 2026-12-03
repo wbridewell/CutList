@@ -12,6 +12,7 @@ import {
   OperatorPlanTemplateSchema,
   PlaylistRemovalDecisionSchema,
   PlaylistShapeSchema,
+  ReplacementModeSchema,
   ReviewModeSchema,
   UserRequestExecutionPolicySchema,
   UserRequestRouteFamilySchema,
@@ -41,6 +42,7 @@ export type LlmContract<TSchema extends z.ZodTypeAny = z.ZodTypeAny> = {
 };
 
 const candidateTrackShape = "{\"title\": string, \"artist\": string, \"album\": string | null, \"reason\": string, \"vibeTags\": string[], \"expectedFitNotes\": string, \"energy\": number | null}";
+const operatorPlanNodeShape = "{\"kind\":\"add_tracks\",\"requestedCount\":number|null} | {\"kind\":\"update_rules\"} | {\"kind\":\"remove_tracks\"} | {\"kind\":\"replace_tracks\"} | {\"kind\":\"resequence_tracks\"} | {\"kind\":\"import_tracks\"} | {\"kind\":\"resolve_named_tracks\",\"fromText\":string,\"toText\":string} | {\"kind\":\"resolve_playlist_scope\"} | {\"kind\":\"analyze_transition\"} | {\"kind\":\"generate_bridge_options\",\"requestedCount\":number|null} | {\"kind\":\"diagnose_identity\"} | {\"kind\":\"identify_weak_links\",\"requestedCount\":number|null} | {\"kind\":\"compress_review\"} | {\"kind\":\"summarize_for_user\"} | {\"kind\":\"conversational_reply\"}";
 const matchReviewSchema = z.object({
   recommendedSourceId: z.string().nullable(),
   keepSourceIds: z.array(z.string()),
@@ -66,6 +68,7 @@ const operatorPlanSchema = z.object({
   routeFamily: UserRequestRouteFamilySchema,
   executionPolicy: UserRequestExecutionPolicySchema,
   planTemplate: OperatorPlanTemplateSchema,
+  replacementMode: ReplacementModeSchema.default("generic"),
   reviewMode: ReviewModeSchema.nullable().default(null),
   operators: z.array(OperatorPlanNodeSchema).default([]),
   declaredEntities: OperatorDeclaredEntitiesSchema,
@@ -92,6 +95,11 @@ export const llmContracts = [
     safetyGuidance: [
       "Always include every top-level key in that JSON shape. Use null, {}, or [] for empty values instead of omitting keys.",
       "Do not return prose before or after the JSON object."
+    ],
+    outputGuidance: [
+      "Allowed verifiedRules keys: maxTrackDurationMs, minTrackDurationMs, minBpm, maxBpm, targetBpm, targetBpmTolerance, targetTotalDurationMs, totalDurationToleranceMs, maxTracks, minTracks, excludedArtists, artistLimits, maxTracksPerArtist, noMoreFromArtists, excludedGenres, genreLimits, noMoreFromGenres, excludedTerms, allowExplicit.",
+      "Allowed curatorGuidance keys: requiredArtists, preferredGenres, requiredGenreAdditions, vocalProfile, energyTrajectory, notes.",
+      "Every entry in scopeIntent arrays must be one of those exact key names."
     ],
     parse: (value) => InstructionIntentSchema.parse(value)
   },
@@ -176,6 +184,7 @@ export const llmContracts = [
       "Use named transition entities when the user specifies a handoff between two tracks."
     ],
     outputGuidance: [
+      `OperatorPlanNode is ${operatorPlanNodeShape}.`,
       "Use read_only for diagnosis, critique, bridge, transition, sequencing-only review, and any prompt that says not to modify the playlist.",
       "Use mutating only for actual add, remove, replace, reorder, or import requests.",
       "For executable add requests with placement language, populate declaredEntities.placement with append, prepend, after_track, or before_track and include the raw anchor text when applicable.",

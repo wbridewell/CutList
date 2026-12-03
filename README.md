@@ -91,7 +91,7 @@ To use Gemini:
 ```bash
 LLM_PROVIDER=gemini
 GEMINI_API_KEY=
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 For deterministic testing:

@@ -136,7 +136,7 @@ Common commands:
 - `npm run test`: run the normal Vitest suite.
 - `npm run test:watch`: run Vitest in watch mode.
 - `npm run prompt:harness`: run live prompt harness tests against a configured provider.
-- `npm run eval:cross-cutting`: run the dated cross-workflow evaluation pack on top of the prompt/review harness layer.
+- `npm run eval:cross-cutting`: run the cross-workflow evaluation pack on top of the prompt/review harness layer. See [Cross-cutting evaluation](CROSS_CUTTING_EVAL.md).
 - `npm run typecheck`: run TypeScript without emitting files.
 - `npm run lint`: run ESLint.
 - `npm run build`: build the static frontend used by the desktop app.

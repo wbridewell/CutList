@@ -1,8 +1,12 @@
+import {
+  emptyConstraintDraft,
+  extractConstraintsForScope,
+  type ConstraintExtractionScope
+} from "@/lib/playlist/constraints/extraction";
 import { parseDiscoveryRadiusOverride } from "@/lib/playlist/discoveryRadius";
-import { parseExplicitRequestedTrackClause, parseExplicitRequestedTracks } from "@/lib/playlist/explicitTrackRequests";
+import { parseExplicitRequestedTracks } from "@/lib/playlist/explicitTrackRequests";
 import type { ParsedTrackLine } from "@/lib/playlist/io/textImport";
 import {
-  containsAddIntent,
   inferLexedClauseOperations,
   isPlainConversationalMessage,
   normalizeClauseText,
@@ -13,39 +17,6 @@ import {
   splitOrderedClauses
 } from "@/lib/playlist/requestLexing";
 import type { DiscoveryRadius, PlaylistConstraints } from "@/types/playlist";
-
-const NUMBER_WORDS: Record<string, number> = {
-  one: 1,
-  two: 2,
-  couple: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10
-};
-
-const GENERIC_ADDITION_WORDS = new Set([
-  "any",
-  "assorted",
-  "different",
-  "diverse",
-  "eclectic",
-  "fresh",
-  "good",
-  "misc",
-  "miscellaneous",
-  "new",
-  "random",
-  "some",
-  "varied",
-  "various"
-]);
-
-type ConstraintScope = "persistent" | "requestScoped";
 
 export type DeterministicOperationKind = "analyze" | "remove" | "replace" | "add" | "reorder";
 export type DeterministicShapeIntentStrength = "none" | "advisory" | "strong";
@@ -95,52 +66,8 @@ export type DeterministicRequestParse = {
   matchedRules: string[];
 };
 
-function parseNumber(value: string): number | null {
-  const normalized = value.toLowerCase();
-  const parsed = NUMBER_WORDS[normalized] ?? Number.parseInt(normalized, 10);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function toDurationMs(value: string, unit: string): number {
-  const numeric = Number.parseFloat(value);
-  if (unit.startsWith("second")) {
-    return Math.round(numeric * 1000);
-  }
-  return Math.round(numeric * 60 * 1000);
-}
-
-function defaultTotalDurationToleranceMs(targetMs: number): number {
-  return Math.max(60_000, Math.round(targetMs * 0.15));
-}
-
-function defaultBpmTolerance(targetBpm: number): number {
-  return targetBpm < 80 ? 4 : 5;
-}
-
 function unique(values: string[] = []): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-
-function compactConstraints(constraints: PlaylistConstraints): PlaylistConstraints {
-  const next: PlaylistConstraints = {};
-  for (const [key, value] of Object.entries(constraints) as Array<[keyof PlaylistConstraints, PlaylistConstraints[keyof PlaylistConstraints]]>) {
-    if (value == null) {
-      continue;
-    }
-    if (Array.isArray(value) && value.length === 0) {
-      continue;
-    }
-    Object.assign(next, { [key]: value });
-  }
-  return next;
-}
-
-function isUsableGenreQuotaLabel(value: string): boolean {
-  const normalized = value.toLowerCase().trim();
-  return Boolean(normalized) &&
-    !GENERIC_ADDITION_WORDS.has(normalized) &&
-    !/\b(?:per artist|same artist|from each artist|by the same artist|exists?|exist|add|fill|round|bring|build|pump|extend|grow|total)\b/i.test(normalized) &&
-    !/^than\b/i.test(normalized);
 }
 
 function hasConstraintCleanupLanguage(userMessage: string): boolean {
@@ -165,272 +92,8 @@ function hasExistingTrackPrunableConstraint(constraints: PlaylistConstraints): b
     (constraints.genreLimits?.length ?? 0) > 0;
 }
 
-function hasPersistentVocalProfileLanguage(text: string): boolean {
-  return /\b(?:only|all|exclusively|must be|should be)\b.{0,24}\b(?:female|women|woman|girl|male|men|man|boy|mixed|duet|instrumental|no vocals|without vocals|no singing)\b/i.test(text) ||
-    /\b(?:female|women|woman|girl|male|men|man|boy|mixed|duet)\s+(?:vocals?|vocalists?|singers?|voices?)\b.{0,24}\b(?:only|exclusively)\b/i.test(text) ||
-    /\b(?:instrumental|no vocals|without vocals|no singing)\s+only\b/i.test(text);
-}
-
 function inferClauseOperations(clause: string): DeterministicOperationKind[] {
   return inferLexedClauseOperations(clause) as DeterministicOperationKind[];
-}
-
-function emptyConstraintDraft(base: PlaylistConstraints = {}): PlaylistConstraints {
-  return {
-    ...base,
-    excludedArtists: [...(base.excludedArtists ?? [])],
-    noMoreFromArtists: [...(base.noMoreFromArtists ?? [])],
-    artistLimits: [...(base.artistLimits ?? [])],
-    requiredArtists: [...(base.requiredArtists ?? [])],
-    requiredGenreAdditions: [...(base.requiredGenreAdditions ?? [])],
-    excludedGenres: [...(base.excludedGenres ?? [])],
-    noMoreFromGenres: [...(base.noMoreFromGenres ?? [])],
-    genreLimits: [...(base.genreLimits ?? [])],
-    notes: [...(base.notes ?? [])]
-  };
-}
-
-function maybeAddRequiredGenreAddition(
-  draft: PlaylistConstraints,
-  matchedRules: Set<string>,
-  scope: ConstraintScope,
-  genre: string,
-  count: number
-): void {
-  const normalizedGenre = genre.trim();
-  if (!normalizedGenre || GENERIC_ADDITION_WORDS.has(normalizedGenre.toLowerCase())) {
-    return;
-  }
-  if (parseNumber(normalizedGenre) != null) {
-    return;
-  }
-  if (/\b(?:same artist|constraint|playlist|track(?:s)? that|song(?:s)? that|covered by|covers?\b|by\s+[a-z0-9])/i.test(normalizedGenre)) {
-    return;
-  }
-  draft.requiredGenreAdditions?.push({ genre: normalizedGenre, count });
-  matchedRules.add(`${scope}:requiredGenreAdditions`);
-}
-
-function extractConstraintsForScope(
-  text: string,
-  scope: ConstraintScope
-): { constraints: PlaylistConstraints; matchedRules: string[] } {
-  const draft = emptyConstraintDraft();
-  const matchedRules = new Set<string>();
-  const lowerText = text.toLowerCase();
-
-  const bpmRange = lowerText.match(/\b(?:between|from)?\s*(\d{2,3})\s*(?:-|to|through|and)\s*(\d{2,3})\s*bpm\b/i)
-    ?? lowerText.match(/\bbpm\s*(?:between|from)?\s*(\d{2,3})\s*(?:-|to|through|and)\s*(\d{2,3})\b/i);
-  if (bpmRange) {
-    const first = Number.parseInt(bpmRange[1], 10);
-    const second = Number.parseInt(bpmRange[2], 10);
-    draft.minBpm = Math.min(first, second);
-    draft.maxBpm = Math.max(first, second);
-    matchedRules.add(`${scope}:bpm`);
-  } else {
-    const targetBpm = lowerText.match(/\b(?:around|about|roughly|approximately|approx(?:\.)?)\s*(\d{2,3})\s*bpm\b/i)
-      ?? lowerText.match(/\b(?:target|aim for)\s*(?:around|about|roughly|approximately|approx(?:\.)?)?\s*(\d{2,3})\s*bpm\b/i);
-    if (targetBpm) {
-      draft.targetBpm = Number.parseInt(targetBpm[1], 10);
-      draft.targetBpmTolerance = defaultBpmTolerance(draft.targetBpm);
-      matchedRules.add(`${scope}:bpm`);
-    }
-  }
-
-  const minBpm = lowerText.match(/\b(?:at least|minimum|min(?:imum)?|over|above|more than)\s*(\d{2,3})\s*bpm\b/i);
-  if (minBpm) {
-    draft.minBpm = Number.parseInt(minBpm[1], 10);
-    matchedRules.add(`${scope}:bpm`);
-  }
-
-  const maxBpm = lowerText.match(/\b(?:under|below|less than|no(?:thing)? over|no(?:thing)? above|maximum|max(?:imum)?)\s*(\d{2,3})\s*bpm\b/i);
-  if (maxBpm) {
-    draft.maxBpm = Number.parseInt(maxBpm[1], 10);
-    matchedRules.add(`${scope}:bpm`);
-  }
-
-  if (hasPersistentVocalProfileLanguage(text)) {
-    if (/\b(?:female|women|woman|girl)\b/i.test(text)) {
-      draft.vocalProfile = "female_vocals";
-    } else if (/\b(?:male|men|man|boy)\b/i.test(text)) {
-      draft.vocalProfile = "male_vocals";
-    } else if (/\b(?:mixed|duet|male and female|female and male)\b/i.test(text)) {
-      draft.vocalProfile = "mixed_vocals";
-    } else if (/\b(?:instrumental|no vocals|without vocals|no singing)\b/i.test(text)) {
-      draft.vocalProfile = "instrumental";
-    }
-    if (draft.vocalProfile) {
-      matchedRules.add(`${scope}:vocalProfile`);
-    }
-  }
-
-  if (/\b(?:gradually|steadily)\s+(?:increase|increases|rise|rises|build|builds|climb|climbs)\s+(?:energy|intensity|momentum)\b/i.test(text) || /\b(?:energy|intensity|momentum)\s+(?:should|must|needs to)?\s*(?:gradually|steadily)?\s*(?:increase|increases|rise|rises|build|builds|climb|climbs)\b/i.test(text)) {
-    draft.energyTrajectory = { ...(draft.energyTrajectory ?? {}), direction: "gradual_rise" };
-  } else if (/\b(?:gradually|steadily)\s+(?:decrease|fall|cool|wind down)\s+(?:energy|intensity|momentum)\b/i.test(text)) {
-    draft.energyTrajectory = { ...(draft.energyTrajectory ?? {}), direction: "gradual_fall" };
-  }
-  const peakTrack = text.match(/\bpeak(?:s|ing)?\s+(?:before|by|around|at)\s+track\s+(\d{1,3})\b/i)
-    ?? text.match(/\b(?:climax|highest energy)\s+(?:before|by|around|at)\s+track\s+(\d{1,3})\b/i);
-  if (peakTrack) {
-    draft.energyTrajectory = { ...(draft.energyTrajectory ?? {}), peakTrackNumber: Number.parseInt(peakTrack[1], 10) };
-  }
-  if (/\b(?:hopeful|optimistic)\s+ending\b/i.test(text) || /\bend(?:s|ing)?\s+(?:hopeful|optimistic)\b/i.test(text)) {
-    draft.energyTrajectory = { ...(draft.energyTrajectory ?? {}), ending: "hopeful" };
-  } else if (/\b(?:cathartic|release)\s+ending\b/i.test(text) || /\bend(?:s|ing)?\s+(?:cathartic|with release)\b/i.test(text)) {
-    draft.energyTrajectory = { ...(draft.energyTrajectory ?? {}), ending: "cathartic" };
-  } else if (/\b(?:cooldown|cool down|soft landing)\s+ending\b/i.test(text)) {
-    draft.energyTrajectory = { ...(draft.energyTrajectory ?? {}), ending: "cooldown" };
-  }
-  if (draft.energyTrajectory) {
-    matchedRules.add(`${scope}:energyTrajectory`);
-  }
-
-  if (
-    /\bcovers?\s+only\b/i.test(text) ||
-    /\bonly\s+covers?\s+(?:are\s+)?allowed\b/i.test(text) ||
-    /\b(?:all|strictly|exclusively|nothing but)\s+covers?\b/i.test(text) ||
-    /\bonly\s+cover\s+(?:songs?|tracks?)\b/i.test(text)
-  ) {
-    draft.notes?.push("Only covers are allowed.");
-    matchedRules.add(`${scope}:notes`);
-  }
-
-  const shorterThanMeansMinimum = /\b(?:no|nothing)\b.{0,30}\bshorter than\b/i.test(text);
-  const maxDuration = text.match(/(?:(?:no|nothing|remove|delete|drop|cut|prune|clear).{0,40}(?:over|longer than|above|exceed(?:ing)?|more than)|(?:under|below|less than))\s*(\d+(?:\.\d+)?)\s*(minutes?|mins?|seconds?|secs?)/i)
-    ?? (shorterThanMeansMinimum ? null : text.match(/\bshorter than\s*(\d+(?:\.\d+)?)\s*(minutes?|mins?|seconds?|secs?)/i));
-  if (maxDuration) {
-    draft.maxTrackDurationMs = toDurationMs(maxDuration[1], maxDuration[2]);
-    matchedRules.add(`${scope}:trackDuration`);
-  }
-  const negatedUpperBound = /\b(?:no|nothing|remove|delete|drop|cut|prune|clear)\b.{0,40}\b(?:over|longer than|above|more than|exceed(?:ing)?)\b/i.test(text);
-  const minDuration = text.match(/(?:(?:at least|minimum|min(?:imum)?|no shorter than)|(?:no|nothing).{0,30}shorter than).{0,12}(\d+(?:\.\d+)?)\s*(minutes?|mins?|seconds?|secs?)/i)
-    ?? (negatedUpperBound ? null : text.match(/\b(?:over|longer than|above|more than|exceed(?:ing)?)\s*(\d+(?:\.\d+)?)\s*(minutes?|mins?|seconds?|secs?)/i));
-  if (minDuration) {
-    draft.minTrackDurationMs = toDurationMs(minDuration[1], minDuration[2]);
-    matchedRules.add(`${scope}:trackDuration`);
-  }
-
-  const totalDuration = text.match(/\b(?:about|around|roughly|approximately|approx(?:\.)?)?\s*(\d+(?:\.\d+)?)\s*(minutes?|mins?|seconds?|secs?)\s+(?:playlist|mix|set)\b/i)
-    ?? text.match(/\b(?:playlist|mix|set)\s+(?:of|around|about|roughly|approximately|approx(?:\.)?)\s*(\d+(?:\.\d+)?)\s*(minutes?|mins?|seconds?|secs?)\b/i);
-  if (totalDuration) {
-    draft.targetTotalDurationMs = toDurationMs(totalDuration[1], totalDuration[2]);
-    draft.totalDurationToleranceMs = defaultTotalDurationToleranceMs(draft.targetTotalDurationMs);
-    matchedRules.add(`${scope}:targetTotalDurationMs`);
-  }
-
-  for (const match of text.matchAll(/no more (?:songs?|tracks?) (?:by|from)\s+([A-Z0-9][\w '&.-]{1,60})/gi)) {
-    draft.noMoreFromArtists?.push(match[1].trim());
-    matchedRules.add(`${scope}:artistLimits`);
-  }
-
-  for (const match of text.matchAll(/(?:exclude|block|avoid|without|no)\s+([A-Z0-9][\w '&.-]{1,60})/gi)) {
-    const artist = match[1]
-      .replace(/\s+(?:songs?|tracks?)$/i, "")
-      .replace(/\s+for this (?:pass|batch|request|round|one)$/i, "")
-      .replace(/\s+(?:this (?:time|pass|batch|request|round) only)$/i, "")
-      .trim();
-    if (artist.split(/\s+/).length <= 5 && !/\b(?:more than|repeated|same artist|covers?)\b/i.test(artist)) {
-      draft.excludedArtists?.push(artist);
-      matchedRules.add(`${scope}:excludedArtists`);
-    }
-  }
-
-  for (const match of text.matchAll(/only\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:total\s+)?(?:songs?|tracks?)\s+by\s+([A-Z0-9][\w '&.-]{1,60})/gi)) {
-    const count = parseNumber(match[1]);
-    if (count != null) {
-      draft.artistLimits?.push({ artist: match[2].trim(), maxTotalTracks: count });
-      matchedRules.add(`${scope}:artistLimits`);
-    }
-  }
-
-  const perArtistLimit = text.matchAll(/(?:only|at most|no more than|max(?:imum)?)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:total\s+)?(?:songs?|tracks?)?\s*per artist/gi);
-  for (const match of perArtistLimit) {
-    const count = parseNumber(match[1]);
-    if (count != null) {
-      draft.maxTracksPerArtist = count;
-      matchedRules.add(`${scope}:maxTracksPerArtist`);
-    }
-  }
-  const sameArtistLimit = text.matchAll(/(?:only|at most|no more than|max(?:imum)?)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:total\s+)?(?:songs?|tracks?)?\s+by\s+the\s+same\s+artist\b/gi);
-  for (const match of sameArtistLimit) {
-    const count = parseNumber(match[1]);
-    if (count != null) {
-      draft.maxTracksPerArtist = count;
-      matchedRules.add(`${scope}:maxTracksPerArtist`);
-    }
-  }
-  const limitThisToPerArtist = text.matchAll(/(?:limit|cap)\s+(?:this|it|the playlist)?\s*(?:to\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:total\s+)?(?:songs?|tracks?)?\s*(?:per artist|from each artist)/gi);
-  for (const match of limitThisToPerArtist) {
-    const count = parseNumber(match[1]);
-    if (count != null) {
-      draft.maxTracksPerArtist = count;
-      matchedRules.add(`${scope}:maxTracksPerArtist`);
-    }
-  }
-  if (/\b(?:one|1)\s+(?:song|track)\s+per artist\b/i.test(text) || /\bno\s+(?:artist\s+)?repeats\b/i.test(text) || /\bno repeated artists\b/i.test(text)) {
-    draft.maxTracksPerArtist = 1;
-    matchedRules.add(`${scope}:maxTracksPerArtist`);
-  }
-
-  for (const clause of splitOrderedClauses(text)) {
-    for (const match of clause.text.matchAll(/(?:add|adding|find|give me|recommend|suggest|include|bring in)\s+(?:me\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|some|few|couple)?\s*(?:more\s+)?(?:songs?|tracks?)?\s*(?:by|from)\s+([A-Z0-9][\w '&.-]{1,60})/gi)) {
-      draft.requiredArtists?.push(match[1].trim());
-      matchedRules.add(`${scope}:requiredArtists`);
-    }
-
-    for (const match of clause.text.matchAll(/(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|some|few|couple)\s+(?:songs?|tracks?)\s+by\s+([A-Z0-9][\w '&.-]{1,60})/gi)) {
-      draft.requiredArtists?.push(match[1].trim());
-      matchedRules.add(`${scope}:requiredArtists`);
-    }
-
-    if (containsAddIntent(clause.text) && parseExplicitRequestedTrackClause(clause.text).length === 0) {
-      for (const match of clause.text.matchAll(/add\s+(?:a\s+)?(\d+|one|two|couple|three|four|five)?\s*(?:more\s+)?([\w -]{2,40})\s+(?:songs?|tracks?)\b/gi)) {
-        const count = parseNumber(match[1] || "one") ?? 1;
-        const genre = match[2].replace(/\bmore\b/gi, "").trim();
-        maybeAddRequiredGenreAddition(draft, matchedRules, scope, genre, count);
-      }
-    }
-
-    for (const match of clause.text.matchAll(/(?:songs?|tracks?)\s+(?:should|must|need to|have to)\s+be\s+([a-z0-9 /&'.-]{2,40}?)(?=\s+(?:and|but|under|over|with|for)\b|[,.!?]|$)/gi)) {
-      maybeAddRequiredGenreAddition(draft, matchedRules, scope, match[1].trim(), 1);
-    }
-  }
-
-  for (const match of text.matchAll(/no more\s+([\w -]{2,40})(?:\s+songs?|\s+tracks?)?/gi)) {
-    const genre = match[1].trim();
-    if (genre && !/songs? by|tracks? by/i.test(match[0]) && isUsableGenreQuotaLabel(genre)) {
-      draft.noMoreFromGenres?.push(genre);
-      matchedRules.add(`${scope}:genreLimits`);
-    }
-  }
-  for (const match of text.matchAll(/only\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:total\s+)?([\w -]{2,40})\s+(?:songs?|tracks?)/gi)) {
-    const count = parseNumber(match[1]);
-    const genre = match[2].trim();
-    if (count != null && isUsableGenreQuotaLabel(genre)) {
-      draft.genreLimits?.push({ genre, maxTotalTracks: count });
-      matchedRules.add(`${scope}:genreLimits`);
-    }
-  }
-  for (const match of text.matchAll(/(?:there\s+should\s+)?only\s+be\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+([\w -]{2,40})\s+(?:songs?|tracks?)/gi)) {
-    const count = parseNumber(match[1]);
-    const genre = match[2].trim();
-    if (count != null && isUsableGenreQuotaLabel(genre)) {
-      draft.genreLimits?.push({ genre, maxTotalTracks: count });
-      matchedRules.add(`${scope}:genreLimits`);
-    }
-  }
-
-  draft.excludedArtists = unique(draft.excludedArtists);
-  draft.noMoreFromArtists = unique(draft.noMoreFromArtists);
-  draft.requiredArtists = unique(draft.requiredArtists);
-  draft.excludedGenres = unique(draft.excludedGenres);
-  draft.noMoreFromGenres = unique(draft.noMoreFromGenres);
-  draft.notes = unique(draft.notes);
-
-  return {
-    constraints: compactConstraints(draft),
-    matchedRules: [...matchedRules]
-  };
 }
 
 function pickConstraintUpdates(constraints: PlaylistConstraints): PlaylistConstraints {
@@ -456,7 +119,7 @@ export function parseDeterministicRequest(
     requestScoped: /\b(for this batch|this batch|this time|just for these|for now|for this pass|for these additions|one[- ]shot)\b/i.test(userMessage)
   };
 
-  const scope: ConstraintScope = scopeSignals.requestScoped && !scopeSignals.persistent ? "requestScoped" : "persistent";
+  const scope: ConstraintExtractionScope = scopeSignals.requestScoped && !scopeSignals.persistent ? "requestScoped" : "persistent";
   const scopedExtraction = extractConstraintsForScope(userMessage, scope);
   const deterministicConstraints = emptyConstraintDraft(currentConstraints);
   Object.assign(deterministicConstraints, scopedExtraction.constraints);

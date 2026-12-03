@@ -227,4 +227,95 @@ describe("LLM contracts", () => {
     expect(parsed.bridgeOptions[0]?.candidate.title).toBe("Closer");
     expect(parsed.bridgeOptions[0]?.role).toContain("mechanical pulse");
   });
+
+  it("parses add_tracks and update_rules operators and preserves replacementMode in operatorPlan", () => {
+    const contract = getLlmContract("operatorPlan");
+    expect(contract.outputGuidance?.join("\n")).toContain("\"kind\":\"add_tracks\"");
+
+    const parsed = contract.parse({
+      routeFamily: "curator",
+      executionPolicy: "mutating",
+      planTemplate: "curator_mutation",
+      replacementMode: "canonical_version",
+      reviewMode: null,
+      operators: [
+        { kind: "update_rules" },
+        { kind: "add_tracks", requestedCount: 5 },
+        { kind: "summarize_for_user" }
+      ],
+      declaredEntities: {
+        namedTracks: [],
+        transition: null,
+        placement: null,
+        replacementTarget: "Blue Monday",
+        targetSpan: null
+      },
+      parameterHints: {
+        requestedCount: 5,
+        targetTotalTrackCount: null,
+        replacementCount: null,
+        maxTrackDurationMs: 300000,
+        avoidArtistRepeats: true,
+        preserve: [],
+        avoid: []
+      },
+      confidence: "high",
+      planningNotes: ["Add 5 tracks under 5 minutes."]
+    });
+
+    expect(parsed.replacementMode).toBe("canonical_version");
+    expect(parsed.operators.map((op: { kind: string }) => op.kind)).toEqual([
+      "update_rules",
+      "add_tracks",
+      "summarize_for_user"
+    ]);
+  });
+
+  it("sanitizes unknown scopeIntent field names and null array constraints in instructionIntent", () => {
+    const parsed = getLlmContract("instructionIntent").parse({
+      operationIntent: {
+        type: "add",
+        requestedTrackCount: 5,
+        targetTotalTrackCount: null,
+        replaceCount: null,
+        confidence: "high"
+      },
+      verifiedRules: {
+        maxTrackDurationMs: 300000,
+        maxTracksPerArtist: 1,
+        excludedArtists: null
+      },
+      curatorGuidance: {
+        notes: "Lean taut and propulsive."
+      },
+      routingIntent: {
+        routeFamily: "curator",
+        allowMutation: true,
+        diagnosisOnly: false,
+        hypotheticalOnly: false,
+        reviewMode: null
+      },
+      scopeIntent: {
+        persistentVerifiedRuleFields: ["maxTrackDurationMs", "maxTracksPerArtist", "unknownRuleField"],
+        persistentGuidanceFields: [],
+        requestScopedVerifiedRuleFields: [],
+        requestScopedGuidanceFields: ["notes", "vibeMoodField"]
+      },
+      notes: "Motorik highway pulse."
+    });
+
+    expect(parsed.verifiedRules).toEqual({
+      maxTrackDurationMs: 300000,
+      maxTracksPerArtist: 1
+    });
+    expect(parsed.curatorGuidance).toEqual({
+      notes: ["Lean taut and propulsive."]
+    });
+    expect(parsed.scopeIntent.persistentVerifiedRuleFields).toEqual([
+      "maxTrackDurationMs",
+      "maxTracksPerArtist"
+    ]);
+    expect(parsed.scopeIntent.requestScopedGuidanceFields).toEqual(["notes"]);
+    expect(parsed.notes).toEqual(["Motorik highway pulse."]);
+  });
 });

@@ -55,7 +55,9 @@ export const verificationPolicy: VerificationPolicy = {
     query: (query) => ({
       title: query.artist,
       artist: query.title,
-      album: query.album
+      album: query.album,
+      preferredAlbum: query.preferredAlbum,
+      intentText: query.intentText
     }),
     verificationNote: "Verified by provider after swapping the seed title and artist fields."
   }],

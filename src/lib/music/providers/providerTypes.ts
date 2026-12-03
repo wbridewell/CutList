@@ -3,7 +3,12 @@ import type { VerificationSource } from "@/types/playlist";
 export type TrackSearchQuery = {
   title: string;
   artist: string;
+  /** Album the user explicitly asked for. Strict: a mismatch rejects the match. */
   album?: string | null;
+  /** Album a model guessed. Soft: only nudges scoring, never rejects. */
+  preferredAlbum?: string | null;
+  /** Free text (the user's request) used to tell whether a live/remix cut was asked for. */
+  intentText?: string | null;
 };
 
 export type TrackSearchResult = {

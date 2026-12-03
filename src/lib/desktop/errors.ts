@@ -42,7 +42,7 @@ export function classifyBackendError(error: unknown): DesktopError {
     return { code: "llm_malformed_response", message };
   }
 
-  if (/GEMINI_API_KEY|OPENAI_API_KEY|LLM provider is disabled|Gemini is not configured|OpenAI is unavailable|local LLM provider is unavailable/i.test(message)) {
+  if (/GEMINI_API_KEY|OPENAI_API_KEY|LLM provider is disabled|Gemini is not configured|OpenAI is unavailable|language model is unavailable|local LLM provider is unavailable/i.test(message)) {
     return { code: "llm_unconfigured", message };
   }
   if (/timed out|timeout/i.test(message)) {

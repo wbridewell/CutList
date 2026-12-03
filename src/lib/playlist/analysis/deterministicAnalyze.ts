@@ -279,7 +279,7 @@ export function deterministicAnalyzePlaylist(
 
   const sequencingNotes = [
     longest.length > 0 ? `Longest verified runtimes: ${longest.map((track) => `${track.artist} - ${track.title} (${formatRuntime(track.durationMs)})`).join(", ")}.` : "No runtime metadata is available yet.",
-    "This fallback critique is deterministic because the OpenAI call did not complete; it checks metadata, constraints, counts, and ordering data but not aesthetic nuance."
+    "This fallback critique is deterministic because the model call did not complete; it checks metadata, constraints, counts, and ordering data but not aesthetic nuance."
   ];
   const trackRoles = createTrackRoles(playlist.tracks);
   const transitionReview = createTransitionReview(playlist.tracks);

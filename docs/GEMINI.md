@@ -10,18 +10,18 @@ Prefer these free-tier text-output models for The CutList:
 
 | Use | Model from AI Studio table | Why |
 | --- | --- | --- |
-| Default free-tier prompt testing | Gemini 3.1 Flash Lite | Best free-tier quota in the table: 15 RPM, 250K TPM, 500 RPD. Use this first if AI Studio exposes a working API model ID for it. |
-| Quality spot checks | Gemini 3 Flash | Lower free quota, but likely better instruction following and track selection than Lite-class models. Good for occasional harness runs. |
-| Stable fallback | Gemini 2.5 Flash | Officially documented, free-tier text-output model. Good fallback when newer preview/free models are unavailable. |
-| Cheap baseline | Gemini 2.5 Flash Lite | Useful for quick experiments, though the table only gives 20 RPD. |
+| Default development & prompt testing | Gemini 3.5 Flash Lite (`gemini-3.5-flash-lite`) | Best free-tier quota in the table: 15 RPM, 250K TPM, 500 RPD, matching CutList's 15 RPM request guard. |
+| Alternate high-quota Lite model | Gemini 3.1 Flash Lite (`gemini-3.1-flash-lite`) | Same 15 RPM / 250K TPM / 500 RPD quota if 3.5 Flash Lite is temporarily unavailable. |
+| Quality spot checks | Gemini 4 Hydrogen / Gemini 3.8 Flash | Stronger instruction following and track recall than Lite-class models, but capped at 5 RPM / 20 RPD. Good for single-fixture runs. |
+| Legacy fallback | Gemini 2.5 Flash (`gemini-2.5-flash`) | Documented older model, though capped at 5 RPM / 20 RPD on free tier. |
 
 The current code default is:
 
 ```bash
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-That default is conservative because `gemini-2.5-flash` is documented as a Gemini API model and has free-tier access. If AI Studio shows a newer free model ID for Gemini 3.1 Flash Lite, prefer that for prompt harness work because the quota is much better.
+That default matches the 15 RPM / 500 RPD free-tier quota needed for multi-call curator turns and prompt harness work.
 
 ## Models To Avoid
 
@@ -46,7 +46,7 @@ If `GEMINI_API_KEY` is exported in your shell, `.env.local` does not need to con
 
 ```bash
 LLM_PROVIDER=gemini
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 For a newer model, use the exact model ID shown by AI Studio:
@@ -63,16 +63,16 @@ If the dev server was already running before you exported `GEMINI_API_KEY`, rest
 Run a single fixture against Gemini:
 
 ```bash
-LLM_PROVIDER=gemini GEMINI_MODEL=gemini-2.5-flash PROMPT_HARNESS_FIXTURE=simple-additions npm run prompt:harness
+LLM_PROVIDER=gemini GEMINI_MODEL=gemini-3.5-flash-lite PROMPT_HARNESS_FIXTURE=simple-additions npm run prompt:harness
 ```
 
 If your API key is exported from `.zshrc`, source it in the same command:
 
 ```bash
-/bin/zsh -lc 'source ~/.zshrc; LLM_PROVIDER=gemini GEMINI_MODEL=gemini-2.5-flash PROMPT_HARNESS_FIXTURE=simple-additions npm run prompt:harness'
+/bin/zsh -lc 'source ~/.zshrc; LLM_PROVIDER=gemini GEMINI_MODEL=gemini-3.5-flash-lite PROMPT_HARNESS_FIXTURE=simple-additions npm run prompt:harness'
 ```
 
-Use `gemini-2.5-flash-lite` or the AI Studio model ID for Gemini 3.1 Flash Lite when you want more runs under the free tier.
+Use `gemini-3.5-flash-lite` (or `gemini-3.1-flash-lite`) when you want higher run volume under the free tier.
 
 ## Quota Strategy
 

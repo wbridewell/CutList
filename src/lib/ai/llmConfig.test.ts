@@ -37,7 +37,7 @@ describe("LLM config resolution", () => {
     const config = resolveLLMConfig();
 
     expect(config.provider).toBe("gemini");
-    expect(config.geminiModel).toBe("gemini-2.5-flash");
+    expect(config.geminiModel).toBe("gemini-3.5-flash-lite");
     expect(config.geminiApiKey).toBeUndefined();
     expect(llmSetupStatus()).toMatchObject({
       provider: "gemini",
@@ -53,6 +53,7 @@ describe("LLM config resolution", () => {
     writeLocalLLMSettings({
       provider: "gemini",
       geminiModel: "gemini-2.5-flash-lite",
+      ollamaBaseUrl: "http://192.168.1.20:11434",
       timeoutMs: 180000,
       llmAssistedMatchReviewEnabled: false,
       curatorPersona: "firestarter"
@@ -62,11 +63,13 @@ describe("LLM config resolution", () => {
 
     expect(config.provider).toBe("gemini");
     expect(config.geminiModel).toBe("gemini-2.5-flash-lite");
+    expect(config.ollamaBaseUrl).toBe("http://192.168.1.20:11434");
     expect(config.timeoutMs).toBe(180000);
     expect(llmSetupStatus()).toMatchObject({
       configured: false,
       keyPresent: false,
       keySource: "missing",
+      ollamaBaseUrl: "http://192.168.1.20:11434",
       llmAssistedMatchReviewEnabled: false,
       curatorPersona: "firestarter"
     });

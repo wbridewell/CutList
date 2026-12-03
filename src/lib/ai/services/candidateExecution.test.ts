@@ -482,4 +482,76 @@ describe("executeCandidateGeneration", () => {
     ]);
     expect(result.acceptedTracks).toEqual([canonical]);
   });
+
+  it("verifies candidate waves with bounded concurrency while preserving candidate order", async () => {
+    const playlist: PlaylistState = {
+      id: "playlist",
+      title: "Test",
+      mood: null,
+      arc: null,
+      tracks: [],
+      constraints: { maxTracksPerArtist: 1 },
+      discoveryRadius: "moderate",
+      conversationSummary: null,
+      updatedAt: "2026-06-23T00:00:00Z"
+    };
+
+    vi.mocked(attemptLlmContract).mockResolvedValueOnce({
+      status: "success",
+      raw: {},
+      repairedFromRaw: null,
+      parsed: {
+        message: "Batch.",
+        playlistMeta: null,
+        candidates: [
+          { title: "First", artist: "Artist A", album: null, reason: "1", vibeTags: [], expectedFitNotes: "", energy: 5 },
+          { title: "Second", artist: "Artist A", album: null, reason: "2", vibeTags: [], expectedFitNotes: "", energy: 6 },
+          { title: "Third", artist: "Artist B", album: null, reason: "3", vibeTags: [], expectedFitNotes: "", energy: 7 },
+          { title: "Fourth", artist: "Artist C", album: null, reason: "4", vibeTags: [], expectedFitNotes: "", energy: 8 },
+          { title: "Unused Fifth", artist: "Artist D", album: null, reason: "5", vibeTags: [], expectedFitNotes: "", energy: 9 }
+        ]
+      }
+    });
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    vi.mocked(verifyTrack).mockImplementation(async ({ title, artist }) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      // Let "Third" resolve faster than "First" to verify input order still wins
+      await new Promise((resolve) => setTimeout(resolve, title === "First" ? 20 : 2));
+      inFlight -= 1;
+      return {
+        status: "verified",
+        track: track({ id: `itunes:${title}`, sourceId: title, title, artist })
+      };
+    });
+
+    const basePlan = plan(playlist);
+    const result = await executeCandidateGeneration(
+      {
+        ...basePlan,
+        constraintState: {
+          ...basePlan.constraintState,
+          activeConstraints: { maxTracksPerArtist: 1 }
+        }
+      },
+      {},
+      {
+        baseTracks: [],
+        replacementRemovedTracks: [],
+        effectiveRequestedCount: 3
+      }
+    );
+
+    if ("playlistUpdate" in result) {
+      throw new Error("Expected candidate execution result.");
+    }
+
+    expect(peakInFlight).toBe(3);
+    // Wave 1 verified 3 tracks (2 accepted, 1 rejected by maxTracksPerArtist); Wave 2 needed only 1 more, so Unused Fifth was never called
+    expect(vi.mocked(verifyTrack)).toHaveBeenCalledTimes(4);
+    expect(result.acceptedTracks.map((item) => item.title)).toEqual(["First", "Third", "Fourth"]);
+    expect(result.rejectedCandidates.map((item) => item.title)).toEqual(["Second"]);
+  });
 });

@@ -155,4 +155,28 @@ describe("constraint extraction", () => {
       ending: "hopeful"
     });
   });
+
+  it("parses m:ss durations as track length bounds", () => {
+    expect(mergeExtractedConstraints({}, "no tracks over 6:30").maxTrackDurationMs).toBe(390_000);
+    expect(mergeExtractedConstraints({}, "keep every song under 4:00").maxTrackDurationMs).toBe(240_000);
+  });
+
+  it("does not treat content filters or non-mutating instructions as excluded artists", () => {
+    for (const message of [
+      "exclude explicit tracks",
+      "No explicit tracks, exclude live versions",
+      "block covers",
+      "Review the playlist so far without changing anything",
+      "Reorder without adding or removing tracks",
+      "instrumental only, without vocals"
+    ]) {
+      expect(mergeExtractedConstraints({}, message).excludedArtists ?? []).toEqual([]);
+    }
+    expect(mergeExtractedConstraints({}, "exclude Radiohead").excludedArtists).toEqual(["Radiohead"]);
+  });
+
+  it("reads bare per-artist counts", () => {
+    expect(mergeExtractedConstraints({}, "build me 8 tracks, 2 tracks per artist").maxTracksPerArtist).toBe(2);
+    expect(mergeExtractedConstraints({}, "at most 3 tracks per artist").maxTracksPerArtist).toBe(3);
+  });
 });

@@ -47,6 +47,7 @@ export type EffectiveLLMConfig = {
 export type LLMSetupStatus = {
   provider: LLMProvider;
   model: string;
+  ollamaBaseUrl?: string;
   timeoutMs: number;
   curatorPersona: CuratorPersona;
   configured: boolean;
@@ -63,7 +64,7 @@ export type LLMSetupStatus = {
 
 const defaultConfig: EffectiveLLMConfig = {
   provider: "gemini",
-  geminiModel: "gemini-2.5-flash",
+  geminiModel: "gemini-3.5-flash-lite",
   openaiModel: "gpt-4.1-mini",
   ollamaBaseUrl: "http://localhost:11434",
   ollamaModel: "granite4.1:8b",
@@ -192,6 +193,7 @@ export function llmSetupStatus(env: NodeJS.ProcessEnv = process.env): LLMSetupSt
   return {
     provider: config.provider,
     model: llmModelForProvider(config),
+    ollamaBaseUrl: config.ollamaBaseUrl,
     timeoutMs: config.timeoutMs,
     curatorPersona: local.curatorPersona ?? defaultCuratorPersona,
     configured: config.provider !== "none" && keyPresent,

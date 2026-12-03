@@ -5,7 +5,7 @@ import type { LLMSetupStatus } from "@/lib/client/llmSetupApi";
 function statusFor(provider: LLMSetupStatus["provider"], overrides: Partial<LLMSetupStatus> = {}): LLMSetupStatus {
   return {
     provider,
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     timeoutMs: 120000,
     curatorPersona: "razor",
     configured: true,

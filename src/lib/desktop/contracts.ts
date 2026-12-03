@@ -42,18 +42,22 @@ export const desktopCommandNames = {
   analyzePlaylist: "desktop_analyze_playlist",
   cancelRequest: "desktop_cancel_request",
   exportPlaylist: "desktop_export_playlist",
+  getAppleMusicStatus: "desktop_get_apple_music_status",
   getLlmSetup: "desktop_get_llm_setup",
   getLogPath: "desktop_get_log_path",
   getWorkspaceState: "desktop_get_workspace_state",
   importChat: "desktop_import_chat",
+  listAppleMusicPlaylists: "desktop_list_apple_music_playlists",
   openExternalUrl: "desktop_open_external_url",
   planUserRequest: "desktop_plan_user_request",
   playlistMessage: "desktop_playlist_message",
   quarantineWorkspaceState: "desktop_quarantine_workspace_state",
   quit: "desktop_quit",
+  readAppleMusicPlaylist: "desktop_read_apple_music_playlist",
   revealInFileManager: "desktop_reveal_in_file_manager",
   saveLlmSetup: "desktop_save_llm_setup",
   saveWorkspaceState: "desktop_save_workspace_state",
+  sendToAppleMusic: "desktop_send_to_apple_music",
   setProviderSecret: "desktop_set_provider_secret",
   deleteProviderSecret: "desktop_delete_provider_secret",
   testLlmSetup: "desktop_test_llm_setup",
@@ -70,6 +74,7 @@ export type { CuratorPersona, KeychainProvider, LLMProvider };
 export type LLMSetupStatus = {
   provider: LLMProvider;
   model: string;
+  ollamaBaseUrl?: string;
   timeoutMs: number;
   curatorPersona: CuratorPersona;
   configured: boolean;
@@ -182,26 +187,87 @@ export type DesktopRevealPathPayload = {
   path: string;
 };
 
-// Only URLs on the Rust-side allowlist (the project's GitHub pages) are accepted.
+// Only URLs on the Rust-side allowlist (GitHub project links and Apple Music URLs) are accepted.
 export type DesktopOpenExternalUrlPayload = {
   url: string;
+};
+
+export type AppleMusicStatusResult = {
+  supported: boolean;
+};
+
+export type AppleMusicSendTrackInput = {
+  title: string;
+  artist: string;
+  album?: string | null;
+  sourceId?: string | null;
+  sourceUrl?: string | null;
+};
+
+export type AppleMusicSendPayload = {
+  playlistTitle: string;
+  tracks: AppleMusicSendTrackInput[];
+};
+
+export type AppleMusicUnmatchedTrack = {
+  title: string;
+  artist: string;
+  sourceUrl: string | null;
+};
+
+export type AppleMusicSendResult = {
+  status: "sent";
+  playlistName: string;
+  matchedCount: number;
+  unmatchedTracks: AppleMusicUnmatchedTrack[];
+};
+
+export type AppleMusicPlaylistSummary = {
+  id: string;
+  name: string;
+  trackCount: number;
+};
+
+export type AppleMusicListPlaylistsResult = {
+  playlists: AppleMusicPlaylistSummary[];
+};
+
+export type AppleMusicReadPlaylistPayload = {
+  playlistId?: string | null;
+  playlistName: string;
+};
+
+export type AppleMusicReadPlaylistTrack = {
+  title: string;
+  artist: string;
+  album: string | null;
+  durationMs: number | null;
+};
+
+export type AppleMusicReadPlaylistResult = {
+  playlistName: string;
+  tracks: AppleMusicReadPlaylistTrack[];
 };
 
 export type DesktopBackendPayloadMap = {
   analyzePlaylist: DesktopAnalyzePayload;
   exportPlaylist: DesktopExportPayload;
+  getAppleMusicStatus: undefined;
   getLlmSetup: undefined;
   getLogPath: undefined;
   getWorkspaceState: undefined;
   importChat: DesktopImportPayload;
+  listAppleMusicPlaylists: undefined;
   openExternalUrl: DesktopOpenExternalUrlPayload;
   planUserRequest: DesktopUserRequestPlanPayload;
   playlistMessage: DesktopPlaylistMessagePayload;
   quarantineWorkspaceState: undefined;
   quit: undefined;
+  readAppleMusicPlaylist: AppleMusicReadPlaylistPayload;
   revealInFileManager: DesktopRevealPathPayload;
   saveLlmSetup: LLMSetupPayload;
   saveWorkspaceState: DesktopWorkspaceStatePayload;
+  sendToAppleMusic: AppleMusicSendPayload;
   setProviderSecret: SetProviderSecretPayload;
   deleteProviderSecret: DeleteProviderSecretPayload;
   testLlmSetup: LLMSetupPayload;
@@ -212,10 +278,12 @@ export type DesktopBackendPayloadMap = {
 export type DesktopBackendResultMap = {
   analyzePlaylist: AnalyzePlaylistResponse;
   exportPlaylist: DesktopExportResult;
+  getAppleMusicStatus: AppleMusicStatusResult;
   getLlmSetup: LLMSetupResponse;
   getLogPath: DesktopLogPathResult;
   getWorkspaceState: DesktopWorkspaceStateReadResult;
   importChat: ImportChatResponse;
+  listAppleMusicPlaylists: AppleMusicListPlaylistsResult;
   openExternalUrl: {
     ok: true;
   };
@@ -225,11 +293,13 @@ export type DesktopBackendResultMap = {
   quit: {
     ok: true;
   };
+  readAppleMusicPlaylist: AppleMusicReadPlaylistResult;
   revealInFileManager: {
     ok: true;
   };
   saveLlmSetup: LLMSetupResponse;
   saveWorkspaceState: DesktopWorkspaceStateResponse;
+  sendToAppleMusic: AppleMusicSendResult;
   setProviderSecret: SetProviderSecretResult;
   deleteProviderSecret: DeleteProviderSecretResult;
   testLlmSetup: LLMSetupTestResponse;

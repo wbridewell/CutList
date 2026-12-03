@@ -154,6 +154,20 @@ export const curatorGuidanceConstraintFields = new Set<keyof z.infer<typeof Play
   "notes"
 ]);
 
+const arrayConstraintFields = new Set<keyof z.infer<typeof PlaylistConstraintsSchema>>([
+  "excludedArtists",
+  "requiredArtists",
+  "artistLimits",
+  "noMoreFromArtists",
+  "preferredGenres",
+  "requiredGenreAdditions",
+  "excludedGenres",
+  "genreLimits",
+  "noMoreFromGenres",
+  "excludedTerms",
+  "notes"
+]);
+
 export function pickConstraintFields(
   input: unknown,
   allowedFields: Set<keyof z.infer<typeof PlaylistConstraintsSchema>>
@@ -168,7 +182,15 @@ export function pickConstraintFields(
     if (!allowedFields.has(fieldName) || !(fieldName in record)) {
       continue;
     }
-    picked[fieldName] = record[fieldName];
+    const rawValue = record[fieldName];
+    if (rawValue === undefined || (rawValue === null && arrayConstraintFields.has(fieldName))) {
+      continue;
+    }
+    if (fieldName === "notes" && typeof rawValue === "string") {
+      picked[fieldName] = rawValue.trim() ? [rawValue.trim()] : [];
+      continue;
+    }
+    picked[fieldName] = rawValue;
   }
   return PlaylistConstraintsSchema.parse(picked);
 }

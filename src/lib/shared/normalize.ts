@@ -44,8 +44,38 @@ export function normalizedTrackKey(artist: string, title: string): string {
   return `${normalizeText(artist)}::${normalizeText(title)}`;
 }
 
+function normalizeRawText(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function hasDiscouragedVersionTerms(value: string): boolean {
-  return DISCOURAGED_VERSION_WORDS.test(normalizeText(value));
+  return DISCOURAGED_VERSION_WORDS.test(normalizeRawText(value));
+}
+
+/**
+ * Non-canonical recording markers (live, remix, demo, ...). Reads parenthetical and
+ * bracketed text too, since that is where providers put these tags. Benign studio
+ * edition tags (remaster, deluxe, single, radio edit) are intentionally not listed.
+ */
+const ALTERNATE_RECORDING_MARKERS = /\b(live|in concert|unplugged|remix|rework|demo|acoustic|instrumental|vip mix|dub mix|club mix|extended mix|bbc session|peel session)\b/g;
+
+export function alternateRecordingKinds(...values: Array<string | null | undefined>): string[] {
+  const kinds: string[] = [];
+  for (const value of values) {
+    if (!value) {
+      continue;
+    }
+    for (const match of normalizeRawText(value).matchAll(ALTERNATE_RECORDING_MARKERS)) {
+      kinds.push(match[1]);
+    }
+  }
+  return kinds;
 }
 
 export function tokenOverlapScore(a: string, b: string): number {

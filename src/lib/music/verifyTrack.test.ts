@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { scoreTrackMatch } from "@/lib/music/matchScore";
-import { verifyTrack } from "@/lib/music/verifyTrack";
+import { verifyTrack, verifyTracks } from "@/lib/music/verifyTrack";
 import { ItunesProvider } from "@/lib/music/providers/itunesProvider";
 import { MetadataProviderError } from "@/lib/music/providers/providerTypes";
 import type { MusicMetadataProvider } from "@/lib/music/providers/providerTypes";
@@ -37,6 +37,110 @@ const provider: MusicMetadataProvider = {
 describe("track verification", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  const resultFor = (title: string, album: string, sourceId = title) => ({
+    source: "itunes" as const,
+    sourceId,
+    title,
+    artist: "Joy Division",
+    album,
+    durationMs: 200000,
+    sourceUrl: null,
+    artworkUrl: null,
+    explicit: false,
+    releaseDate: null,
+    primaryGenreName: "Alternative"
+  });
+  const providerReturning = (...results: ReturnType<typeof resultFor>[]): MusicMetadataProvider => ({
+    name: "itunes",
+    async searchTrack() {
+      return results;
+    },
+    async lookupTrack() {
+      return null;
+    }
+  });
+
+  it("keeps unrequested live and remix recordings below auto-accept", () => {
+    const query = { artist: "Joy Division", title: "Disorder" };
+    for (const title of ["Disorder (Live at Preston)", "Disorder [Hardfloor Remix]"]) {
+      expect(scoreTrackMatch(query, resultFor(title, "Unknown Pleasures"))).toBeLessThan(verificationPolicy.autoAcceptScore);
+    }
+    expect(scoreTrackMatch(query, resultFor("Disorder", "Live in Concert"))).toBeLessThan(verificationPolicy.autoAcceptScore);
+  });
+
+  it("still auto-accepts live or remix recordings the request asked for", () => {
+    expect(scoreTrackMatch(
+      { artist: "Joy Division", title: "Disorder (Live)" },
+      resultFor("Disorder (Live at Preston)", "Preston 28 February 1980")
+    )).toBeGreaterThanOrEqual(verificationPolicy.autoAcceptScore);
+    expect(scoreTrackMatch(
+      { artist: "Joy Division", title: "Disorder", intentText: "add a live version of Disorder" },
+      resultFor("Disorder (Live)", "Preston")
+    )).toBeGreaterThanOrEqual(verificationPolicy.autoAcceptScore);
+  });
+
+  it("does not let a title containing 'Live' excuse a live recording", () => {
+    const query = { artist: "Joy Division", title: "Live Forever" };
+    expect(scoreTrackMatch(query, resultFor("Live Forever", "Definitely Maybe"))).toBeGreaterThanOrEqual(verificationPolicy.autoAcceptScore);
+    expect(scoreTrackMatch(query, resultFor("Live Forever (Live in Paris)", "Definitely Maybe"))).toBeLessThan(verificationPolicy.autoAcceptScore);
+  });
+
+  it("does not penalize remaster and edition tags", () => {
+    const query = { artist: "Joy Division", title: "Disorder" };
+    for (const [title, album] of [
+      ["Disorder (2007 Remaster)", "Unknown Pleasures (Deluxe Edition)"],
+      ["Disorder", "Disorder - Single"],
+      ["Disorder (Radio Edit)", "Substance (Collector's Edition)"]
+    ]) {
+      expect(scoreTrackMatch(query, resultFor(title, album))).toBeGreaterThanOrEqual(verificationPolicy.autoAcceptScore);
+    }
+  });
+
+  it("verifies the studio cut even when a live or remix cut is returned first", async () => {
+    const outcome = await verifyTrack(
+      { artist: "Joy Division", title: "Disorder" },
+      undefined,
+      providerReturning(
+        resultFor("Disorder (Live)", "Live at the Hacienda", "live"),
+        resultFor("Disorder (Remix)", "Remixes", "remix"),
+        resultFor("Disorder", "Unknown Pleasures", "studio")
+      )
+    );
+
+    expect(outcome.status).toBe("verified");
+    if (outcome.status === "verified") {
+      expect(outcome.track.sourceId).toBe("studio");
+    }
+  });
+
+  it("sends a lone unrequested live cut to review instead of auto-accepting", async () => {
+    const outcome = await verifyTrack(
+      { artist: "Joy Division", title: "Disorder" },
+      undefined,
+      providerReturning(resultFor("Disorder (Live)", "Live at the Hacienda"))
+    );
+
+    expect(outcome.status).toBe("rejected");
+  });
+
+  it("treats a model-guessed album as a soft hint but a user album as strict", async () => {
+    const compilation = providerReturning(resultFor("Disorder", "Substance"));
+
+    const soft = await verifyTrack(
+      { artist: "Joy Division", title: "Disorder", preferredAlbum: "Unknown Pleasures" },
+      undefined,
+      compilation
+    );
+    expect(soft.status).toBe("verified");
+
+    const strict = await verifyTrack(
+      { artist: "Joy Division", title: "Disorder", album: "Unknown Pleasures" },
+      undefined,
+      compilation
+    );
+    expect(strict.status).toBe("rejected");
   });
 
   it("scores exact artist and title matches high enough to auto-accept", () => {
@@ -185,6 +289,27 @@ describe("track verification", () => {
     );
 
     expect(score).toBeGreaterThanOrEqual(verificationPolicy.autoAcceptScore);
+  });
+
+  it("does not treat a coincidental word inside a longer joined artist name as a backing-band match", () => {
+    const score = scoreTrackMatch(
+      { artist: "Ministry", title: "Just Like You" },
+      {
+        source: "itunes",
+        sourceId: "gospel-ministry-1",
+        title: "Just Like You (feat. Vaughan Phoenix)",
+        artist: "Bishop Paul S. Morton & The Full Gospel Ministry of Worship",
+        album: "A Month of Sundays",
+        durationMs: 280000,
+        sourceUrl: null,
+        artworkUrl: null,
+        explicit: false,
+        releaseDate: null,
+        primaryGenreName: "Gospel"
+      }
+    );
+
+    expect(score).toBeLessThan(verificationPolicy.ambiguousScore);
   });
 
   it("keeps tribute and karaoke matches below auto-accept confidence", () => {
@@ -380,7 +505,7 @@ describe("track verification", () => {
         return [{
           source: "itunes",
           sourceId: "vision-remix",
-          title: "Vision Thing (Canadian Club Remix)",
+          title: "Vision Thing",
           artist: "The Sisters of Mercy",
           album: "Some Girls Wander by Mistake",
           durationMs: 438000,
@@ -439,7 +564,7 @@ describe("track verification", () => {
         return [{
           source: "itunes",
           sourceId: "vision-remix",
-          title: "Vision Thing (Canadian Club Remix)",
+          title: "Vision Thing",
           artist: "The Sisters of Mercy",
           album: "Some Girls Wander by Mistake",
           durationMs: 438000,
@@ -823,5 +948,51 @@ describe("track verification", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("verifies track batches with bounded concurrency of 3 while preserving query order", async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const provider: MusicMetadataProvider = {
+      name: "itunes",
+      async searchTrack(query) {
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, query.title === "Song 1" ? 25 : 5));
+        inFlight -= 1;
+        return [{
+          source: "itunes",
+          sourceId: `id-${query.title}`,
+          title: query.title,
+          artist: query.artist,
+          album: "Album",
+          durationMs: 180000,
+          sourceUrl: null,
+          artworkUrl: null,
+          explicit: false,
+          releaseDate: null,
+          primaryGenreName: "Rock"
+        }];
+      },
+      async lookupTrack() {
+        return null;
+      }
+    };
+
+    const queries = [1, 2, 3, 4, 5].map((index) => ({
+      artist: `Artist ${index}`,
+      title: `Song ${index}`
+    }));
+
+    const batch = await verifyTracks(queries, provider);
+
+    expect(peakInFlight).toBe(3);
+    expect(batch.verified.map((track) => track.title)).toEqual([
+      "Song 1",
+      "Song 2",
+      "Song 3",
+      "Song 4",
+      "Song 5"
+    ]);
   });
 });

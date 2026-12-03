@@ -21,7 +21,7 @@ Review requests skip stages 4 and 5: the client calls `desktop_analyze_playlist`
 
 1. Deterministic signals: `parseDeterministicRequest` (`deterministicRequestParser.ts`) for operation and constraint cues, `parseTrackRowsFromText` for pasted tables, and the shared cue functions in `src/lib/playlist/requestLexing.ts`.
 2. Deterministic exits, no model call: pasted tracks route to import; an empty playlist with review signals routes to review; an explicit non-modification directive or the Review button forces a read-only review plan.
-3. Otherwise two model calls: the `instructionIntent` contract (`instructionIntent.ts`, producing verified rules, curator guidance, and counts) and the `operatorPlan` contract (route family, template, operators, declared entities). Either can fall back to a deterministic plan.
+3. Otherwise two concurrent model calls (`Promise.all`): the `instructionIntent` contract (`instructionIntent.ts`, producing verified rules, curator guidance, and counts) and the `operatorPlan` contract (route family, template, operators, declared entities). Either can fall back to a deterministic plan.
 4. Overrides: a review plan becomes a curator plan when the text has explicit mutating cues; a conversational plan is rejected for anything that is not a greeting; read-only plans cannot carry mutating operators.
 5. Entity binding: declared track names, transitions, placements, and replacement targets are resolved against the playlist (`requestPlacement.ts`).
 
@@ -67,7 +67,7 @@ The mixed path sends a different string from the one previewed, so its curator h
 | --- | --- | --- |
 | `update_rules` | inline | none |
 | `remove` | `removalPlanner.ts` | `playlistRemoval` for subjective removals; deterministic for rule violations |
-| `add`, `replace` | `candidateExecution.ts` | `candidateBatch`, up to three attempts when a count was requested; every candidate goes through `verifyTrack` in `src/lib/music`; optional `matchReview` |
+| `add`, `replace` | `candidateExecution.ts` | `candidateBatch`, up to three attempts when a count was requested; candidates verify in bounded concurrent waves (`verifyTrack` in `src/lib/music`) while enforcing rules in candidate order; optional `matchReview` |
 | `reorder` | directed placement, else `playlistShapeService.ts` | `playlistShape` |
 | `import` | `specialHandlers.ts` | none |
 | multi-step summary | inline | `workflowSummary` |

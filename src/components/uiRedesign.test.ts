@@ -1,7 +1,10 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChatPanel, createCompletedRequestMessages, createRequestMessageList } from "@/components/ChatPanel";
+import { CuratorPersonaButton } from "@/components/CuratorPersonaButton";
 import { LlmSetupButton } from "@/components/LlmSetupButton";
 import { SessionStatusButton } from "@/components/SessionStatusButton";
 import { ActiveExchange, latestActiveExchange } from "@/components/chat/ActiveExchange";
@@ -725,7 +728,8 @@ describe("UI redesign behavior", () => {
     const html = renderToStaticMarkup(React.createElement(LlmSetupButton, { initialOpen: true }));
 
     expect(html).toContain("Gemini (recommended)");
-    expect(html).toContain("gemini-2.5-flash");
+    expect(html).toContain("gemini-3.5-flash-lite");
+    expect(html).toContain("Timeout (ms)");
     expect(html).toContain("Save and test");
     expect(html).toContain("API keys are stored in your system keychain");
     expect(html).not.toContain("LLM_PROVIDER=gemini");
@@ -1210,5 +1214,30 @@ describe("UI redesign behavior", () => {
 
     expect(html).toContain("Still open");
     expect(html).not.toContain("Accept match");
+  });
+
+  it("keeps playlist summary and curator persona stylesheet rules intact", () => {
+    const stylesDir = join(process.cwd(), "src/app/styles");
+    for (const file of readdirSync(stylesDir).filter((name) => name.endsWith(".css"))) {
+      const lines = readFileSync(join(stylesDir, file), "utf8").split("\n");
+      lines.forEach((line, index) => {
+        const hasDanglingComma = line.trim().endsWith(",") && (lines[index + 1] ?? "").trim() === "";
+        expect(hasDanglingComma, `${file}:${index + 1} has a dangling selector comma before a blank line`).toBe(false);
+      });
+    }
+
+    const workbenchCss = readFileSync(join(stylesDir, "playlist-workbench.css"), "utf8");
+    const baseShellCss = readFileSync(join(stylesDir, "base-shell.css"), "utf8");
+
+    expect(workbenchCss).not.toMatch(/\.playlist-summary\s*,[^{}]*\.section-header\s*\{/);
+    expect(baseShellCss).toContain(".curator-persona-card {");
+    expect(baseShellCss).toContain(".curator-persona-card.is-selected {");
+    expect(baseShellCss).toContain('.curator-persona-card input[type="radio"] {');
+
+    const personaHtml = renderToStaticMarkup(React.createElement(CuratorPersonaButton, {
+      curatorPersona: "razor",
+      onCuratorPersonaChange: () => undefined
+    }));
+    expect(personaHtml).toContain("Curator persona");
   });
 });

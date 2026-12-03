@@ -11,6 +11,8 @@ import type { CuratorRunOptions } from "@/lib/ai/curatorTypes";
 import type { CandidateExecutionResult, ResolvedCuratorRequestPlan } from "@/lib/ai/services/workflowTypes";
 import type { CuratorResponse, RejectedCandidate, Track } from "@/types/playlist";
 
+const CANDIDATE_VERIFICATION_CONCURRENCY = 3;
+
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw new DOMException("Request interrupted.", "AbortError");
@@ -329,27 +331,32 @@ export async function executeCandidateGeneration(
     const rejectedCandidates: RejectedCandidate[] = [];
     let activeConstraints = plan.constraintState.activeConstraints;
 
-    for (const requestedTrack of explicitRequestedTracks) {
+    for (let waveStart = 0; waveStart < explicitRequestedTracks.length; waveStart += CANDIDATE_VERIFICATION_CONCURRENCY) {
       throwIfAborted(options.signal);
-      const requestedLabel = requestedTrack.artist
-        ? `${requestedTrack.artist} - ${requestedTrack.title}`
-        : requestedTrack.title;
+      const wave = explicitRequestedTracks.slice(waveStart, waveStart + CANDIDATE_VERIFICATION_CONCURRENCY);
+      const firstTrack = wave[0]!;
+      const firstLabel = firstTrack.artist
+        ? `${firstTrack.artist} - ${firstTrack.title}`
+        : firstTrack.title;
       options.onProgress?.({
         stage: "verifying",
-        message: `Verifying ${requestedLabel}.`,
+        message: wave.length > 1 ? `Verifying ${firstLabel} (+${wave.length - 1} more).` : `Verifying ${firstLabel}.`,
         acceptedCount: acceptedTracks.length,
         rejectedCount: rejectedCandidates.length
       });
-      const outcome = await verifyTrack(requestedTrack);
-      if (outcome.status === "verified") {
-        const enforcement = enforceNewTracks([...input.baseTracks, ...acceptedTracks], [outcome.track], activeConstraints);
-        acceptedTracks.push(...enforcement.accepted);
-        for (const rejected of enforcement.rejected) {
-          pushUniqueRejectedCandidate(rejectedCandidates, rejected);
+
+      const outcomes = await Promise.all(wave.map((requestedTrack) => verifyTrack(requestedTrack)));
+      for (const outcome of outcomes) {
+        if (outcome.status === "verified") {
+          const enforcement = enforceNewTracks([...input.baseTracks, ...acceptedTracks], [outcome.track], activeConstraints);
+          acceptedTracks.push(...enforcement.accepted);
+          for (const rejected of enforcement.rejected) {
+            pushUniqueRejectedCandidate(rejectedCandidates, rejected);
+          }
+          activeConstraints = consumeRequiredGenreAdditions(activeConstraints, enforcement.accepted);
+        } else {
+          pushUniqueRejectedCandidate(rejectedCandidates, outcome.rejected);
         }
-        activeConstraints = consumeRequiredGenreAdditions(activeConstraints, enforcement.accepted);
-      } else {
-        pushUniqueRejectedCandidate(rejectedCandidates, outcome.rejected);
       }
     }
 
@@ -456,42 +463,70 @@ export async function executeCandidateGeneration(
       blockedCandidates.add(candidateKey(candidate));
     }
 
-    for (const candidate of suppressionFiltered.allowed) {
+    const uniqueAllowedCandidates = suppressionFiltered.allowed.filter((candidate) => {
+      const key = candidateKey(candidate);
+      if (blockedCandidates.has(key)) {
+        return false;
+      }
+      blockedCandidates.add(key);
+      return true;
+    });
+
+    let candidateCursor = 0;
+    while (candidateCursor < uniqueAllowedCandidates.length) {
       throwIfAborted(options.signal);
       if (input.effectiveRequestedCount != null && acceptedTracks.length >= input.effectiveRequestedCount) {
         break;
       }
 
-      if (blockedCandidates.has(candidateKey(candidate))) {
-        continue;
-      }
+      const waveLimit = input.effectiveRequestedCount != null
+        ? Math.min(CANDIDATE_VERIFICATION_CONCURRENCY, input.effectiveRequestedCount - acceptedTracks.length)
+        : CANDIDATE_VERIFICATION_CONCURRENCY;
+      const wave = uniqueAllowedCandidates.slice(candidateCursor, candidateCursor + waveLimit);
+      candidateCursor += wave.length;
 
-      blockedCandidates.add(candidateKey(candidate));
+      const lead = wave[0]!;
       options.onProgress?.({
         stage: "verifying",
-        message: `Verifying ${candidate.artist} - ${candidate.title}.`,
+        message: wave.length > 1
+          ? `Verifying ${lead.artist} - ${lead.title} (+${wave.length - 1} more).`
+          : `Verifying ${lead.artist} - ${lead.title}.`,
         attempt: attemptIndex + 1,
         acceptedCount: acceptedTracks.length,
         rejectedCount: rejectedCandidates.length
       });
-      const outcome = await verifyTrack(
-        { title: candidate.title, artist: candidate.artist, album: candidate.album },
-        candidate
+
+      const outcomes = await Promise.all(
+        wave.map((candidate) => verifyTrack(
+          {
+            title: candidate.title,
+            artist: candidate.artist,
+            preferredAlbum: candidate.album,
+            intentText: plan.userMessage
+          },
+          candidate
+        ))
       );
-      if (outcome.status === "verified") {
-        const enforcement = enforceNewTracks([...input.baseTracks, ...acceptedTracks], [outcome.track], activeConstraints);
-        acceptedTracks.push(...enforcement.accepted);
-        for (const track of enforcement.accepted) {
-          blockedCandidates.add(candidateKey(track));
+
+      for (const outcome of outcomes) {
+        if (input.effectiveRequestedCount != null && acceptedTracks.length >= input.effectiveRequestedCount) {
+          break;
         }
-        for (const rejected of enforcement.rejected) {
-          blockedCandidates.add(candidateKey(rejected));
-          pushUniqueRejectedCandidate(rejectedCandidates, rejected);
+        if (outcome.status === "verified") {
+          const enforcement = enforceNewTracks([...input.baseTracks, ...acceptedTracks], [outcome.track], activeConstraints);
+          acceptedTracks.push(...enforcement.accepted);
+          for (const track of enforcement.accepted) {
+            blockedCandidates.add(candidateKey(track));
+          }
+          for (const rejected of enforcement.rejected) {
+            blockedCandidates.add(candidateKey(rejected));
+            pushUniqueRejectedCandidate(rejectedCandidates, rejected);
+          }
+          activeConstraints = consumeRequiredGenreAdditions(activeConstraints, enforcement.accepted);
+        } else {
+          blockedCandidates.add(candidateKey(outcome.rejected));
+          pushUniqueRejectedCandidate(rejectedCandidates, outcome.rejected);
         }
-        activeConstraints = consumeRequiredGenreAdditions(activeConstraints, enforcement.accepted);
-      } else {
-        blockedCandidates.add(candidateKey(outcome.rejected));
-        pushUniqueRejectedCandidate(rejectedCandidates, outcome.rejected);
       }
     }
 

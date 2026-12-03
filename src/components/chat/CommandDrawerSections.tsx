@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ConversationTimeline, RejectedCandidatesDisclosure } from "@/components/chat/ConversationTimeline";
+import { listDesktopAppleMusicPlaylists, readDesktopAppleMusicPlaylist } from "@/lib/client/desktopApi";
+import { isTauriApp } from "@/lib/client/tauriRuntime";
+import type { AppleMusicPlaylistSummary, AppleMusicReadPlaylistResult } from "@/lib/desktop/contracts";
 import {
   issueInboxSummary,
   reviewBasisLabel,
@@ -439,6 +442,7 @@ export function IssuesSection({
 export function InputsSection({
   busy,
   importText,
+  onImportAppleMusicPlaylist,
   onImportChat,
   onImportTextChange,
   onSeedTextChange,
@@ -447,19 +451,103 @@ export function InputsSection({
 }: {
   busy: boolean;
   importText: string;
+  onImportAppleMusicPlaylist?: (playlist: AppleMusicReadPlaylistResult) => void;
   onImportChat: () => void;
   onImportTextChange: (value: string) => void;
   onSeedTextChange: (value: string) => void;
   onVerifySeeds: () => void;
   seedText: string;
 }) {
+  const [applePlaylists, setApplePlaylists] = useState<AppleMusicPlaylistSummary[]>([]);
+  const [selectedApplePlaylistId, setSelectedApplePlaylistId] = useState<string>("");
+  const [appleLoading, setAppleLoading] = useState(false);
+  const [appleStatus, setAppleStatus] = useState<string | null>(null);
+  const showAppleMusicImport = isTauriApp() && Boolean(onImportAppleMusicPlaylist);
+
+  async function loadApplePlaylists() {
+    setAppleLoading(true);
+    setAppleStatus(null);
+    try {
+      const result = await listDesktopAppleMusicPlaylists();
+      setApplePlaylists(result.playlists);
+      setSelectedApplePlaylistId(result.playlists[0]?.id ?? "");
+      if (result.playlists.length === 0) {
+        setAppleStatus("No non-empty user playlists were found in Apple Music.");
+      }
+    } catch (error) {
+      setAppleStatus(error instanceof Error ? error.message : "Could not read playlists from Apple Music.");
+    } finally {
+      setAppleLoading(false);
+    }
+  }
+
+  async function importSelectedApplePlaylist() {
+    const selected = applePlaylists.find((item) => item.id === selectedApplePlaylistId);
+    if (!selected || !onImportAppleMusicPlaylist) {
+      return;
+    }
+    setAppleLoading(true);
+    setAppleStatus(null);
+    try {
+      const result = await readDesktopAppleMusicPlaylist({
+        playlistId: selected.id,
+        playlistName: selected.name
+      });
+      if (result.tracks.length === 0) {
+        setAppleStatus(`"${result.playlistName}" has no readable tracks.`);
+        return;
+      }
+      onImportAppleMusicPlaylist(result);
+    } catch (error) {
+      setAppleStatus(error instanceof Error ? error.message : "Could not import playlist from Apple Music.");
+    } finally {
+      setAppleLoading(false);
+    }
+  }
+
   return (
     <div className="drawer-content drawer-inputs">
       <div className="drawer-panel-head">
         <h3>Import</h3>
         <span className="chip">Add known material</span>
       </div>
-      <p className="drawer-note">Paste a draft for bulk import, or add a few known tracks as verified seeds.</p>
+      <p className="drawer-note">Paste a draft for bulk import, pull directly from Apple Music, or add a few known tracks as verified seeds.</p>
+      {showAppleMusicImport ? (
+        <div className="shelf-block form">
+          <h4>Import from Apple Music</h4>
+          <p className="drawer-note">Reads user playlists directly from the local Music app on macOS and verifies each track.</p>
+          <button className="button-secondary" type="button" disabled={busy || appleLoading} onClick={() => void loadApplePlaylists()}>
+            {appleLoading ? "Reading Apple Music..." : applePlaylists.length > 0 ? "Refresh Apple Music playlists" : "Load Apple Music playlists"}
+          </button>
+          {applePlaylists.length > 0 ? (
+            <>
+              <label className="field">
+                <span>Apple Music playlist</span>
+                <select
+                  value={selectedApplePlaylistId}
+                  disabled={busy || appleLoading}
+                  onChange={(event) => setSelectedApplePlaylistId(event.target.value)}
+                >
+                  {applePlaylists.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} ({item.trackCount} track{item.trackCount === 1 ? "" : "s"})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="button-primary"
+                type="button"
+                disabled={busy || appleLoading || !selectedApplePlaylistId}
+                onClick={() => void importSelectedApplePlaylist()}
+              >
+                Import and verify playlist
+              </button>
+            </>
+          ) : null}
+          {appleStatus ? <p className="drawer-note">{appleStatus}</p> : null}
+        </div>
+      ) : null}
       <div className="shelf-block form">
         <h4>Import a draft</h4>
         <label className="field">

@@ -1,4 +1,5 @@
 import {
+  alternateRecordingKinds,
   hasDiscouragedVersionTerms,
   normalizeArtist,
   normalizeText,
@@ -15,27 +16,33 @@ export type ScoredMatch = TrackSearchResult & {
 
 export type ArtistMatchKind = "exact" | "backing-band" | "overlap" | "weak";
 
-function tokens(value: string): string[] {
-  return normalizeArtist(value).split(" ").filter(Boolean);
-}
-
-function tokenIncludesAll(container: string[], contained: string[]): boolean {
-  const containerTokens = new Set(container);
-  return contained.length > 0 && contained.every((token) => containerTokens.has(token));
+function normalizeForJoinerCheck(value: string): string {
+  return normalizeText(value)
+    .replace(/\b(?:feat|featuring|ft)\b\.?/g, " ")
+    .replace(/^the\s+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function hasBackingBandRelationship(queryArtist: string, resultArtist: string): boolean {
-  const queryTokens = tokens(queryArtist);
-  const resultTokens = tokens(resultArtist);
-  const normalizedQuery = normalizeArtist(queryArtist);
-  const normalizedResult = normalizeArtist(resultArtist);
-  const hasJoiner = /\b(and|with)\b/.test(normalizeText(resultArtist));
+  const normalizedQuery = normalizeForJoinerCheck(queryArtist);
+  const normalizedResult = normalizeForJoinerCheck(resultArtist);
+  if (!normalizedQuery || !normalizedResult) {
+    return false;
+  }
 
-  return hasJoiner && (
+  if (
     normalizedResult.startsWith(`${normalizedQuery} and `) ||
-    normalizedResult.startsWith(`${normalizedQuery} with `) ||
-    tokenIncludesAll(resultTokens, queryTokens)
-  );
+    normalizedResult.startsWith(`${normalizedQuery} with `)
+  ) {
+    return true;
+  }
+
+  const segments = normalizedResult
+    .split(/\s+(?:and|with)\s+/)
+    .map((segment) => segment.replace(/^the\s+/, "").trim())
+    .filter(Boolean);
+  return segments.length >= 2 && segments.includes(normalizedQuery);
 }
 
 export function artistMatchKind(queryArtist: string, resultArtist: string): ArtistMatchKind {
@@ -70,6 +77,28 @@ function hasRiskyAttribution(result: TrackSearchResult): boolean {
     hasDiscouragedVersionTerms(result.album ?? "");
 }
 
+/**
+ * Alternate-recording markers on the result that the query never asked for. A marker
+ * counts as asked-for only as many times as the query mentions it, so a studio title
+ * like "Live Forever" does not excuse "Live Forever (Live in Paris)".
+ */
+export function unsolicitedAlternateKinds(query: TrackSearchQuery, result: TrackSearchResult): string[] {
+  const requestedCounts = new Map<string, number>();
+  for (const kind of alternateRecordingKinds(query.title, query.album, query.preferredAlbum, query.intentText)) {
+    requestedCounts.set(kind, (requestedCounts.get(kind) ?? 0) + 1);
+  }
+  const seenCounts = new Map<string, number>();
+  const unsolicited: string[] = [];
+  for (const kind of alternateRecordingKinds(result.title, result.album)) {
+    const seen = (seenCounts.get(kind) ?? 0) + 1;
+    seenCounts.set(kind, seen);
+    if (seen > (requestedCounts.get(kind) ?? 0)) {
+      unsolicited.push(kind);
+    }
+  }
+  return unsolicited;
+}
+
 export function scoreTrackMatch(query: TrackSearchQuery, result: TrackSearchResult): number {
   const titleComparison = compareTitles(query.title, result.title);
   const exactTitle = titleComparison.exact ? 1 : 0;
@@ -79,12 +108,18 @@ export function scoreTrackMatch(query: TrackSearchQuery, result: TrackSearchResu
   const artistKind = hasArtistQuery ? artistMatchKind(query.artist, result.artist) : "weak";
   const titleScore = Math.max(exactTitle, looseTitle, versionlessTitle, tokenOverlapScore(query.title, result.title));
   const artistScore = hasArtistQuery ? artistScoreFor(artistKind, query.artist, result.artist) : 0.6;
-  const albumScore = query.album && result.album ? tokenOverlapScore(query.album, result.album) : 0.55;
-  const albumBoost = query.album && result.album && albumsEquivalent(query.album, result.album) ? 0.06 : 0;
-  const canonicalBoost = (exactTitle || looseTitle > 0) && artistKind === "exact" ? 0.03 : 0;
+  const targetAlbum = query.album ?? query.preferredAlbum ?? null;
+  const albumOverlap = targetAlbum && result.album ? tokenOverlapScore(targetAlbum, result.album) : null;
+  // A wrong model-guessed album must never score worse than having no album hint.
+  const albumScore = albumOverlap == null
+    ? 0.55
+    : query.album ? albumOverlap : Math.max(0.55, albumOverlap);
+  const albumBoost = targetAlbum && result.album && albumsEquivalent(targetAlbum, result.album) ? 0.06 : 0;
+  const alternateRecording = unsolicitedAlternateKinds(query, result).length > 0;
+  const canonicalBoost = !alternateRecording && (exactTitle || looseTitle > 0) && artistKind === "exact" ? 0.03 : 0;
   const backingBandBoost = (exactTitle || looseTitle > 0) && artistKind === "backing-band" ? 0.02 : 0;
-  const versionPenalty = hasRiskyAttribution(result) ? 0.18 : 0;
-  const providerBoost = result.source === "musicbrainz" && query.album ? 0.02 : 0;
+  const versionPenalty = hasRiskyAttribution(result) ? 0.18 : alternateRecording ? 0.25 : 0;
+  const providerBoost = result.source === "musicbrainz" && (query.album ?? query.preferredAlbum) ? 0.02 : 0;
   const score = hasArtistQuery
     ? titleScore * 0.5 + artistScore * 0.38 + albumScore * 0.1 + albumBoost + canonicalBoost + backingBandBoost + providerBoost - versionPenalty
     : titleScore * 0.82 + albumScore * 0.12 + albumBoost + providerBoost - versionPenalty;

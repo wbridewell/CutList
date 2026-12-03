@@ -1,4 +1,4 @@
-import { artistMatchKind, rankMatches, type ScoredMatch } from "@/lib/music/matchScore";
+import { artistMatchKind, rankMatches, unsolicitedAlternateKinds, type ScoredMatch } from "@/lib/music/matchScore";
 import { logTiming, timeAsync } from "@/lib/debug/timing";
 import { reviewAttemptedMatchesWithLLM } from "@/lib/music/llmMatchReview";
 import { albumsEquivalent, titlesEquivalent } from "@/lib/shared/matchSemantics";
@@ -100,15 +100,16 @@ function hasRequestedAlbumEvidence(query: TrackSearchQuery, result: TrackSearchR
 
 function equivalentRecording(query: TrackSearchQuery, a: ScoredMatch, b: ScoredMatch): boolean {
   const sameTitle = titlesEquivalent(a.title, b.title) && titlesEquivalent(query.title, a.title);
+  const sameVersion = unsolicitedAlternateKinds(query, a).join() === unsolicitedAlternateKinds(query, b).join();
   if (!query.artist.trim()) {
-    return sameTitle && normalizeText(a.artist) === normalizeText(b.artist);
+    return sameTitle && sameVersion && normalizeText(a.artist) === normalizeText(b.artist);
   }
   const aArtistKind = artistMatchKind(query.artist, a.artist);
   const bArtistKind = artistMatchKind(query.artist, b.artist);
   const compatibleArtists = (aArtistKind === "exact" || aArtistKind === "backing-band") &&
     (bArtistKind === "exact" || bArtistKind === "backing-band");
 
-  return sameTitle && compatibleArtists;
+  return sameTitle && sameVersion && compatibleArtists;
 }
 
 function hasCloseDistinctAlternative(query: TrackSearchQuery, ranked: ScoredMatch[]): boolean {
@@ -347,17 +348,44 @@ export async function verifyTrack(
   }
 }
 
+const VERIFICATION_BATCH_CONCURRENCY = 3;
+
+async function mapWithConcurrency<TInput, TOutput>(
+  items: readonly TInput[],
+  concurrency: number,
+  mapper: (item: TInput, index: number) => Promise<TOutput>
+): Promise<TOutput[]> {
+  const results = new Array<TOutput>(items.length);
+  let nextIndex = 0;
+
+  async function runWorker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await mapper(items[currentIndex]!, currentIndex);
+    }
+  }
+
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}
+
 export async function verifyTracks(
   queries: TrackSearchQuery[],
   providerOrProviders?: MusicMetadataProvider | MusicMetadataProvider[]
 ): Promise<{ verified: Track[]; rejected: RejectedCandidate[] }> {
   return timeAsync("provider_verify_tracks_batch", async () => {
+    const outcomes = await mapWithConcurrency(
+      queries,
+      VERIFICATION_BATCH_CONCURRENCY,
+      (query) => verifyTrack(query, undefined, providerOrProviders)
+    );
     const verified: Track[] = [];
     const rejected: RejectedCandidate[] = [];
     const seen = new Set<string>();
 
-    for (const query of queries) {
-      const outcome = await verifyTrack(query, undefined, providerOrProviders);
+    for (const outcome of outcomes) {
       if (outcome.status === "verified") {
         const key = outcome.track.sourceId ?? normalizedTrackKey(outcome.track.artist, outcome.track.title);
         if (!seen.has(key)) {

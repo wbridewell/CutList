@@ -61,6 +61,45 @@ const InstructionIntentRoutingSchema = z.object({
   reviewMode: ReviewModeSchema.nullable().default(null)
 });
 
+const validConstraintFieldSet = new Set<string>(playlistConstraintFieldNames);
+
+function sanitizeScopeFieldList(value: unknown): Array<(typeof playlistConstraintFieldNames)[number]> {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(
+    (entry): entry is (typeof playlistConstraintFieldNames)[number] =>
+      typeof entry === "string" && validConstraintFieldSet.has(entry)
+  );
+}
+
+function normalizeScopeIntentInput(input: unknown): unknown {
+  if (input == null || typeof input !== "object" || Array.isArray(input)) {
+    return input;
+  }
+  const record = input as Record<string, unknown>;
+  return {
+    persistentVerifiedRuleFields: sanitizeScopeFieldList(record.persistentVerifiedRuleFields),
+    persistentGuidanceFields: sanitizeScopeFieldList(record.persistentGuidanceFields),
+    requestScopedVerifiedRuleFields: sanitizeScopeFieldList(record.requestScopedVerifiedRuleFields),
+    requestScopedGuidanceFields: sanitizeScopeFieldList(record.requestScopedGuidanceFields)
+  };
+}
+
+function normalizeRoutingIntentInput(input: unknown) {
+  if (input == null || typeof input !== "object" || Array.isArray(input)) {
+    return undefined;
+  }
+  const record = input as Record<string, unknown>;
+  return {
+    routeFamily: typeof record.routeFamily === "string" ? record.routeFamily : "curator",
+    allowMutation: typeof record.allowMutation === "boolean" ? record.allowMutation : true,
+    diagnosisOnly: typeof record.diagnosisOnly === "boolean" ? record.diagnosisOnly : false,
+    hypotheticalOnly: typeof record.hypotheticalOnly === "boolean" ? record.hypotheticalOnly : false,
+    reviewMode: record.reviewMode ?? null
+  };
+}
+
 function normalizeInstructionIntentInput(input: unknown): unknown {
   if (input == null || typeof input !== "object" || Array.isArray(input)) {
     return input;
@@ -91,9 +130,13 @@ function normalizeInstructionIntentInput(input: unknown): unknown {
       },
       verifiedRules,
       curatorGuidance,
-      routingIntent: record.routingIntent,
-      scopeIntent: record.scopeIntent,
-      notes: Array.isArray(record.notes) ? record.notes : []
+      routingIntent: normalizeRoutingIntentInput(record.routingIntent),
+      scopeIntent: normalizeScopeIntentInput(record.scopeIntent),
+      notes: Array.isArray(record.notes)
+        ? record.notes.filter((note): note is string => typeof note === "string")
+        : typeof record.notes === "string" && record.notes.trim()
+          ? [record.notes.trim()]
+          : []
     };
   }
 
@@ -204,6 +247,8 @@ export const OperatorKindSchema = z.enum([
   "diagnose_identity",
   "identify_weak_links",
   "compress_review",
+  "add_tracks",
+  "update_rules",
   "remove_tracks",
   "replace_tracks",
   "resequence_tracks",
@@ -272,6 +317,13 @@ export const OperatorPlanNodeSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("compress_review")
+  }),
+  z.object({
+    kind: z.literal("add_tracks"),
+    requestedCount: z.number().int().positive().max(20).nullable().default(null)
+  }),
+  z.object({
+    kind: z.literal("update_rules")
   }),
   z.object({
     kind: z.literal("remove_tracks")

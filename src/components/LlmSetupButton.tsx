@@ -11,6 +11,7 @@ import {
   type LLMProvider,
   type LLMSetupStatus
 } from "@/lib/client/llmSetupApi";
+import { isTauriApp } from "@/lib/client/tauriRuntime";
 
 function keychainProviderFor(provider: LLMProvider): KeychainProvider | null {
   return provider === "gemini" || provider === "openai" ? provider : null;
@@ -22,14 +23,14 @@ const providerOptions: Array<{
   provider: LLMProvider;
   requiresKey: boolean;
 }> = [
-  { provider: "gemini", label: "Gemini (recommended)", model: "gemini-2.5-flash", requiresKey: true },
+  { provider: "gemini", label: "Gemini (recommended)", model: "gemini-3.5-flash-lite", requiresKey: true },
   { provider: "openai", label: "OpenAI", model: "gpt-4.1-mini", requiresKey: true },
   { provider: "ollama", label: "Ollama local", model: "granite4.1:8b", requiresKey: false },
   { provider: "none", label: "No LLM", model: "none", requiresKey: false }
 ];
 
 function defaultModel(provider: LLMProvider): string {
-  return providerOptions.find((option) => option.provider === provider)?.model ?? "gemini-2.5-flash";
+  return providerOptions.find((option) => option.provider === provider)?.model ?? "gemini-3.5-flash-lite";
 }
 
 function providerRequiresKey(provider: LLMProvider): boolean {
@@ -78,7 +79,7 @@ export function LlmSetupButton({ initialOpen = false }: Props) {
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState<LLMSetupStatus | null>(null);
   const [provider, setProvider] = useState<LLMProvider>("gemini");
-  const [model, setModel] = useState("gemini-2.5-flash");
+  const [model, setModel] = useState("gemini-3.5-flash-lite");
   const [apiKey, setApiKey] = useState("");
   const [timeoutMs, setTimeoutMs] = useState(120000);
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState("http://localhost:11434");
@@ -102,6 +103,9 @@ export function LlmSetupButton({ initialOpen = false }: Props) {
       setStatus(result.status);
       setProvider(result.status.provider);
       setModel(result.status.model === "none" ? defaultModel(result.status.provider) : result.status.model);
+      if (result.status.ollamaBaseUrl) {
+        setOllamaBaseUrl(result.status.ollamaBaseUrl);
+      }
       setTimeoutMs(result.status.timeoutMs);
       setLlmAssistedMatchReviewEnabled(result.status.llmAssistedMatchReviewEnabled);
       setNotice(null);
@@ -113,10 +117,24 @@ export function LlmSetupButton({ initialOpen = false }: Props) {
   }
 
   useEffect(() => {
-    if (initialOpen) {
+    if (initialOpen || isTauriApp()) {
       void refreshSetup();
     }
   }, [initialOpen]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
 
   function openSetup() {
     setOpen(true);
@@ -262,7 +280,7 @@ export function LlmSetupButton({ initialOpen = false }: Props) {
                 </label>
               ) : null}
               <label className="field">
-                <span>Timeout</span>
+                <span>Timeout (ms)</span>
                 <input min={10000} step={10000} type="number" value={timeoutMs} onChange={(event) => setTimeoutMs(Number(event.target.value))} />
               </label>
               <label className="field checkbox-field">

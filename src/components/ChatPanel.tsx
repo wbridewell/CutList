@@ -29,6 +29,7 @@ import {
   type ClientWorkflowResult
 } from "@/lib/client/workflows";
 import { planPlaylistRequest } from "@/lib/client/desktopPlaylistBridge";
+import type { AppleMusicReadPlaylistResult } from "@/lib/desktop/contracts";
 import { emitReviewRoutingTrace } from "@/lib/debug/reviewRouting";
 import {
   createCuratorUndoHistoryEntry,
@@ -359,6 +360,22 @@ export function ChatPanel({
     });
   }, []);
 
+  useEffect(() => {
+    if (!activeDrawerMode || mobileMode === "history") {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector('[role="dialog"]')) {
+        return;
+      }
+      event.preventDefault();
+      setActiveDrawerMode(null);
+      autoOpenIssuesRef.current = false;
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [activeDrawerMode, mobileMode]);
+
   function acceptMatch(match: AttemptedMatch, context: { entryId: string; issueId: string }) {
     const historyEntry = history.find((entry) => entry.id === context.entryId) ?? null;
     const result = acceptManualMatchWorkflow(playlist, match, { historyEntry });
@@ -679,6 +696,26 @@ export function ChatPanel({
     }
   }
 
+  async function importAppleMusicPlaylist(imported: AppleMusicReadPlaylistResult) {
+    if (imported.tracks.length === 0) {
+      return;
+    }
+    autoOpenIssuesRef.current = true;
+    setBusy(true);
+    try {
+      const targetPlaylist = !playlist.title || playlist.title === "The CutList" || playlist.title === "Untitled CutList"
+        ? { ...playlist, title: imported.playlistName }
+        : playlist;
+      const lines = imported.tracks
+        .map((track) => (track.artist ? `${track.artist} - ${track.title}` : track.title))
+        .join("\n");
+      const result = await runSeedVerificationWorkflow({ playlist: targetPlaylist, seedText: lines });
+      applyWorkflowResult(result);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function importChat() {
     if (!importText.trim()) {
       return;
@@ -789,6 +826,7 @@ export function ChatPanel({
           onAcceptMatch={acceptMatch}
           onDeleteSession={onDeleteSession}
           onIgnoreSuggestion={ignoreReviewSuggestion}
+          onImportAppleMusicPlaylist={(imported) => void importAppleMusicPlaylist(imported)}
           onImportChat={() => void importChat()}
           onImportTextChange={setImportText}
           onLoadSession={onLoadSession}

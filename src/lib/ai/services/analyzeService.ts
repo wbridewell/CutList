@@ -1,5 +1,5 @@
 import {
-  openAIUnavailableMessage
+  llmUnavailableMessage
 } from "@/lib/ai/errors";
 import {
   shouldExposeModelDebug,
@@ -169,7 +169,7 @@ function transitionRepairResponse(
 function transitionRepairFallbackMessage(reason: "disabled" | "timeout" | "quota" | "shape_error" | "json_extraction_error"): string {
   switch (reason) {
     case "quota":
-      return openAIUnavailableMessage();
+      return llmUnavailableMessage();
     case "disabled":
       return "LLM provider is disabled, so I kept this to a deterministic transition review.";
     case "timeout":
@@ -548,7 +548,7 @@ export async function handleAnalyzePlaylist(
   }
 
   const message = attempt.reason === "quota"
-    ? openAIUnavailableMessage()
+    ? llmUnavailableMessage()
     : attempt.reason === "disabled"
       ? "LLM provider is disabled, so I ran a deterministic playlist check instead."
       : "The local model did not return the expected critique JSON, so I ran a deterministic playlist check instead.";

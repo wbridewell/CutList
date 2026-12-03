@@ -15,6 +15,7 @@ export function instructionIntentPrompt(
     "Parse this playlist chat instruction into structured intent for The CutList.",
     returnJsonShapeGuidance(contract),
     ...contract.safetyGuidance,
+    ...(contract.outputGuidance ?? []),
     "Return every top-level key exactly once. Do not omit operationIntent, verifiedRules, curatorGuidance, routingIntent, scopeIntent, or notes.",
     "When a branch has no values, return an empty object for it. When a scope list has no fields, return [].",
     "Use operationIntent.type = \"reorder\" when the user asks to sequence, order, reorder, retitle, name, describe, or create an arc for the existing playlist without asking for new songs.",

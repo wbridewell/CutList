@@ -4,7 +4,10 @@ import {
   hasNonModificationDirective,
   hasReviewSignals,
   isStrictReorderOnlyRequest,
+  parseDeclaredTrackPlacement,
   parseRequestedTrackCount,
+  parseTargetTotalTrackCount,
+  parseTrackLevelDurationLimitMs,
   splitOrderedClauses
 } from "@/lib/playlist/requestLexing";
 
@@ -60,5 +63,29 @@ describe("shared lexical cues", () => {
     const clauses = splitOrderedClauses("Remove the live versions, then add two closers.");
 
     expect(clauses.map((clause) => clause.text)).toEqual(["Remove the live versions", "add two closers."]);
+  });
+});
+
+describe("lexer blind spots", () => {
+  it("counts hyphenated and ignores per-artist counts", () => {
+    expect(parseRequestedTrackCount("Make me a 5-track motorik playlist")).toBe(5);
+    expect(parseRequestedTrackCount("give me 6 tracks, 2 tracks per artist")).toBe(6);
+    expect(parseRequestedTrackCount("only 2 tracks per artist")).toBeNull();
+  });
+
+  it("parses m:ss track limits", () => {
+    expect(parseTrackLevelDurationLimitMs("songs under 6:30")).toBe(390_000);
+    expect(parseTrackLevelDurationLimitMs("tracks under 5 minutes")).toBe(300_000);
+  });
+
+  it("parses top-up targets", () => {
+    expect(parseTargetTotalTrackCount("top the playlist up to 12 tracks")).toBe(12);
+  });
+
+  it("stops anchor capture before relative clauses", () => {
+    expect(parseDeclaredTrackPlacement("add two songs after Blue Monday that connect it to the finale")).toEqual({
+      mode: "after_track",
+      anchorQuery: "Blue Monday"
+    });
   });
 });

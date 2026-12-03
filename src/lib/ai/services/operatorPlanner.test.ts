@@ -672,4 +672,83 @@ describe("resolveOperatorPlan", () => {
     });
   });
 
+  it("starts instructionIntent and operatorPlan concurrently rather than waiting sequentially", async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    vi.mocked(attemptLlmContract).mockImplementation(async (contractId) => {
+      inFlight += 1;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      if (contractId === "instructionIntent") {
+        await firstGate;
+      } else {
+        releaseFirst();
+      }
+      inFlight -= 1;
+      return {
+        status: "fallback",
+        reason: "shape_error",
+        error: new Error("shape"),
+        raw: null
+      };
+    });
+
+    await resolveOperatorPlan(playlist, "Add 3 post-punk tracks under 4 minutes.");
+
+    expect(peakInFlight).toBe(2);
+    expect(vi.mocked(attemptLlmContract).mock.calls.map(([id]) => id)).toEqual([
+      "instructionIntent",
+      "operatorPlan"
+    ]);
+  });
+
+  it("downgrades a read-only plan to review fallback if the model emits add_tracks", async () => {
+    vi.mocked(attemptLlmContract).mockResolvedValueOnce({
+      status: "fallback",
+      reason: "shape_error",
+      error: new Error("shape"),
+      raw: null
+    }).mockResolvedValueOnce({
+      status: "success",
+      raw: {},
+      repairedFromRaw: null,
+      parsed: {
+        routeFamily: "review",
+        executionPolicy: "read_only",
+        planTemplate: "diagnosis_review",
+        replacementMode: "generic",
+        reviewMode: "diagnose_only",
+        operators: [{ kind: "add_tracks", requestedCount: 2 }, { kind: "summarize_for_user" }],
+        declaredEntities: {
+          namedTracks: [],
+          transition: null,
+          placement: null,
+          replacementTarget: null,
+          targetSpan: null
+        },
+        parameterHints: {
+          requestedCount: 2,
+          targetTotalTrackCount: null,
+          replacementCount: null,
+          maxTrackDurationMs: null,
+          avoidArtistRepeats: false,
+          preserve: [],
+          avoid: []
+        },
+        confidence: "medium",
+        planningNotes: []
+      }
+    });
+
+    const plan = await resolveOperatorPlan(playlist, "Review this playlist", { forceReadOnly: false });
+
+    expect(plan.routeFamily).toBe("review");
+    expect(plan.executionPolicy).toBe("read_only");
+    expect(plan.operators.some((op) => op.kind === "add_tracks")).toBe(false);
+  });
+
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getLLMSetup, saveLLMSetup, type CuratorPersona, type LLMProvider, type LLMSetupStatus } from "@/lib/client/llmSetupApi";
 
 const personaOptions: Array<{
@@ -50,7 +50,7 @@ function defaultModel(provider: LLMProvider): string {
   if (provider === "none") {
     return "none";
   }
-  return "gemini-2.5-flash";
+  return "gemini-3.5-flash-lite";
 }
 
 export function CuratorPersonaButton({
@@ -86,6 +86,20 @@ export function CuratorPersonaButton({
       void refreshSetup();
     }
   }
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
 
   async function savePersona(persona: CuratorPersona) {
     setSaving(true);
@@ -133,7 +147,7 @@ export function CuratorPersonaButton({
             <div className="curator-persona-grid">
               {personaOptions.map((option) => (
                 <label
-                  className={`curator-persona-card${curatorPersona === option.persona ? " is-selected" : ""}`}
+                  className={curatorPersona === option.persona ? "curator-persona-card is-selected" : "curator-persona-card"}
                   key={option.persona}
                 >
                   <div className="curator-persona-card-head">

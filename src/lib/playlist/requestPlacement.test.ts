@@ -109,4 +109,15 @@ describe("bridge placement parsing", () => {
       resolution: "exact"
     });
   });
+
+  it("resolves ordinal track references by position", () => {
+    const two = {
+      ...playlist,
+      tracks: [playlist.tracks[0], { ...playlist.tracks[0], id: "itunes:2", title: "White Rabbit", artist: "Jefferson Airplane" }]
+    };
+    expect(resolveNamedTrack(two, "the first song").trackId).toBe("itunes:264135997");
+    expect(resolveNamedTrack(two, "track 2").trackId).toBe("itunes:2");
+    expect(resolveNamedTrack(two, "the last track").trackId).toBe("itunes:2");
+    expect(resolveNamedTrack(two, "track 9").resolution).toBe("unresolved");
+  });
 });

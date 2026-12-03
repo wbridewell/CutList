@@ -7,6 +7,7 @@ import { evaluatePlaylistConstraints } from "@/lib/playlist/constraints";
 import { type RequestHistoryEntry } from "@/lib/playlist/collaboration";
 import type { LocalSessionSummary } from "@/lib/playlist/io/localDraft";
 import type { PlaylistOperationUndoPayload } from "@/lib/playlist/operations";
+import type { AppleMusicReadPlaylistResult } from "@/lib/desktop/contracts";
 import type { AnalyzePlaylistResponse, AttemptedMatch, PlaylistState, ReviewSuggestion } from "@/types/playlist";
 
 import type { UtilitySection } from "@/hooks/useWorkspaceNavigation";
@@ -28,6 +29,7 @@ type Props = {
   onDismissRejectedCandidate?: (context: { entryId: string; issueId: string }) => void;
   onDismissSuggestion?: (suggestionId: string) => void;
   onIgnoreSuggestion?: (suggestionId: string) => void;
+  onImportAppleMusicPlaylist?: (playlist: AppleMusicReadPlaylistResult) => void;
   onImportChat: () => void;
   onImportTextChange: (value: string) => void;
   onLoadSession?: (id: string) => void;
@@ -104,6 +106,7 @@ export function CommandDrawer({
   onDismissRejectedCandidate,
   onDismissSuggestion,
   onIgnoreSuggestion,
+  onImportAppleMusicPlaylist,
   onImportChat,
   onImportTextChange,
   onLoadSession,
@@ -204,6 +207,7 @@ export function CommandDrawer({
             <InputsSection
               busy={busy}
               importText={importText}
+              onImportAppleMusicPlaylist={onImportAppleMusicPlaylist}
               onImportChat={onImportChat}
               onImportTextChange={onImportTextChange}
               onSeedTextChange={onSeedTextChange}

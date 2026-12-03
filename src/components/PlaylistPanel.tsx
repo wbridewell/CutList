@@ -7,8 +7,18 @@ import { TrackCard } from "@/components/TrackCard";
 import { createPlaylistHealth } from "@/components/playlist/playlistHealth";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { appCommandIds, dispatchAppCommand, exportCommandId, labelForCommand, registerAppCommand } from "@/lib/client/appCommands";
-import { revealDesktopPath } from "@/lib/client/desktopApi";
+import {
+  getDesktopAppleMusicStatus,
+  openDesktopExternalUrl,
+  revealDesktopPath,
+  sendDesktopToAppleMusic
+} from "@/lib/client/desktopApi";
 import { downloadPlaylistExport } from "@/lib/client/desktopPlaylistBridge";
+import { isTauriApp } from "@/lib/client/tauriRuntime";
+import type {
+  AppleMusicStatusResult,
+  AppleMusicUnmatchedTrack
+} from "@/lib/desktop/contracts";
 import { exportFormatRegistry } from "@/lib/playlist/io/exports";
 import type { PlaylistExportFormat } from "@/lib/playlist/io/exportFormats";
 import {
@@ -43,6 +53,20 @@ type PlaylistUndoRevisionState = {
   armedUpdatedAt: string | null;
   sourceUpdatedAt: string;
 };
+
+function cleanAppleMusicUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const trackParam = parsed.searchParams.get("i");
+    parsed.search = trackParam ? `?i=${encodeURIComponent(trackParam)}` : "";
+    if (parsed.hostname === "music.apple.com" || parsed.hostname === "itunes.apple.com") {
+      return parsed.toString().replace(/^https?:/, "music:");
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
 
 function pluralizeTrack(count: number): string {
   return `${count} flagged track${count === 1 ? "" : "s"}`;
@@ -84,6 +108,69 @@ export function PlaylistPanel({
   const [selectedFormat, setSelectedFormat] = useState<PlaylistExportFormat>("migration_csv");
   const [lastExportPath, setLastExportPath] = useState<string | null>(null);
   const [outputStatus, setOutputStatus] = useState<{ tone: "ok" | "bad"; message: string } | null>(null);
+  const [appleMusicStatus, setAppleMusicStatus] = useState<AppleMusicStatusResult | null>(null);
+  const [appleMusicBusy, setAppleMusicBusy] = useState(false);
+  const [appleMusicUnmatched, setAppleMusicUnmatched] = useState<AppleMusicUnmatchedTrack[]>([]);
+
+  useEffect(() => {
+    if (!outputsInspectorOpen || !isTauriApp()) {
+      return;
+    }
+    void getDesktopAppleMusicStatus()
+      .then((status) => setAppleMusicStatus(status))
+      .catch(() => setAppleMusicStatus(null));
+  }, [outputsInspectorOpen]);
+
+  async function openAppleMusicTrack(rawUrl: string) {
+    try {
+      await openDesktopExternalUrl({ url: cleanAppleMusicUrl(rawUrl) });
+    } catch (error) {
+      setOutputStatus({
+        tone: "bad",
+        message: error instanceof Error ? error.message : "Could not open track in Apple Music."
+      });
+    }
+  }
+
+  async function sendToAppleMusic() {
+    if (playlist.tracks.length === 0 || appleMusicBusy) {
+      return;
+    }
+    setAppleMusicBusy(true);
+    setOutputStatus(null);
+    setAppleMusicUnmatched([]);
+    try {
+      const result = await sendDesktopToAppleMusic({
+        playlistTitle: playlist.title ?? "The CutList Playlist",
+        tracks: playlist.tracks.map((track) => ({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          sourceId: track.source === "itunes" ? track.sourceId : null,
+          sourceUrl: track.sourceUrl
+        }))
+      });
+      setAppleMusicUnmatched(result.unmatchedTracks);
+      if (result.unmatchedTracks.length === 0) {
+        setOutputStatus({
+          tone: "ok",
+          message: `Created "${result.playlistName}" in Apple Music with ${result.matchedCount} track${result.matchedCount === 1 ? "" : "s"}.`
+        });
+      } else {
+        setOutputStatus({
+          tone: "ok",
+          message: `Created "${result.playlistName}" in Apple Music with ${result.matchedCount} library track${result.matchedCount === 1 ? "" : "s"}. ${result.unmatchedTracks.length} track${result.unmatchedTracks.length === 1 ? " is" : "s are"} not in your local library yet.`
+        });
+      }
+    } catch (error) {
+      setOutputStatus({
+        tone: "bad",
+        message: error instanceof Error ? error.message : "Failed to send playlist to Apple Music."
+      });
+    } finally {
+      setAppleMusicBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!undoPayload || !undoRevisionState) {
@@ -99,6 +186,21 @@ export function PlaylistPanel({
     setUndoPayload(null);
     setUndoRevisionState(null);
   }, [playlist.updatedAt, undoPayload, undoRevisionState]);
+
+  useEffect(() => {
+    if (!detailsInspectorOpen && !outputsInspectorOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDetailsInspectorOpen(false);
+        setOutputsInspectorOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [detailsInspectorOpen, outputsInspectorOpen]);
 
   function selectedFormatLabel(): string {
     return exportFormatRegistry.find((format) => format.id === selectedFormat)?.label ?? "Export";
@@ -459,6 +561,54 @@ export function PlaylistPanel({
               <p><strong>Destination:</strong> {lastExportPath ? containingFolder(lastExportPath) : "Choose during export"}</p>
               <p><strong>Format:</strong> {selectedFormatLabel()}</p>
             </div>
+            {appleMusicStatus?.supported ? (
+              <div className="shelf-block form apple-music-panel">
+                <div className="drawer-panel-head">
+                  <h4>Apple Music (macOS)</h4>
+                  <span className="chip chip-success">Direct Music app</span>
+                </div>
+                <p className="drawer-note">
+                  Creates the playlist directly in the local Music app and adds matching tracks from your library. Any catalog-only tracks not in your library yet are listed with one-click Open in Music links.
+                </p>
+                <div className="playlist-output-actions">
+                  <button
+                    className="button-primary button-compact"
+                    type="button"
+                    disabled={playlist.tracks.length === 0 || appleMusicBusy}
+                    onClick={() => void sendToAppleMusic()}
+                  >
+                    {appleMusicBusy ? "Sending..." : "Send to Apple Music"}
+                  </button>
+                </div>
+                {appleMusicUnmatched.length > 0 ? (
+                  <div className="playlist-support-block">
+                    <div className="apple-music-unmatched-header">
+                      <strong>Not yet in your local Apple Music library</strong>
+                      <span className="chip">{appleMusicUnmatched.length}</span>
+                    </div>
+                    <ul className="apple-music-unmatched-list">
+                      {appleMusicUnmatched.map((track) => (
+                        <li className="apple-music-unmatched-row" key={`${track.artist}:${track.title}`}>
+                          <div className="apple-music-unmatched-track">
+                            <span className="apple-music-unmatched-title" title={track.title}>{track.title}</span>
+                            <span className="apple-music-unmatched-artist" title={track.artist}>{track.artist}</span>
+                          </div>
+                          {track.sourceUrl ? (
+                            <button
+                              className="button-secondary button-compact"
+                              type="button"
+                              onClick={() => void openAppleMusicTrack(track.sourceUrl!)}
+                            >
+                              Open in Music
+                            </button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             {playlist.tracks.length === 0 ? <p className="muted">Add verified tracks before exporting.</p> : null}
             {outputStatus ? <p className={outputStatus.tone}>{outputStatus.message}</p> : null}
           </section>

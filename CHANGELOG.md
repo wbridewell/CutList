@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 - 2026-12-03
+
+- Restored pruned workbench and persona-card CSS rules, improved responsive layouts (`960x720` and mobile), added `Escape` dismissal for drawers and dialogs, and defaulted Gemini to `gemini-3.5-flash-lite`.
+- Parallelized request planning LLM calls and verified track batches with bounded concurrency (`3` in flight).
+- Made planner output parsing tolerant of model schema drift (`add_tracks`/`update_rules` operators, null or string constraint fields, and half-quoted JSON keys).
+- Penalized unrequested live, remix, demo, acoustic, and instrumental recordings below auto-accept while keeping benign studio remasters high-confidence, and treated model-guessed albums as soft scoring hints while keeping user-requested albums strict.
+- Tightened backing-band artist matching so coincidental word overlap inside a longer joined artist name cannot score as a backing-band match.
+- Patched deterministic lexer and constraint extraction blind spots (hyphenated track counts, bare per-artist limits, `m:ss` durations, top-up targets, ordinal track anchors, relative-clause anchor trimming, and non-artist exclusion guards) and consolidated duplicate extraction patterns into `src/lib/playlist/constraints/extraction.ts`.
+- Made critique fallback and API quota error messages provider-neutral.
+- Docs: the June roadmap, roadmap checklist, and evidence audit moved to `docs/archive`; the cross-cutting evaluation guide is now an undated page listed in the docs index; the architecture doc records why BPM enrichment is deferred; `.env.example` describes the eval strict and markdown flags correctly.
+
 ## 0.2.0 - 2026-09-16
 
 - Curator requests are planned once: the plan preview now hands its operator plan to the message command, which reuses it when the message, tracks, rules, and conversation are unchanged instead of asking the model to plan again.

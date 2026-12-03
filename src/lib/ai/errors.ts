@@ -22,8 +22,8 @@ export function isOpenAIQuotaError(error: unknown): boolean {
   return status === 429 || message.includes("exceeded your current quota") || message.includes("rate limit");
 }
 
-export function openAIUnavailableMessage(): string {
-  return "OpenAI is unavailable because the configured API key is over quota or rate-limited. Track-list import and iTunes verification still work; generation, chat extraction, and LLM critique need billing/quota restored.";
+export function llmUnavailableMessage(): string {
+  return "The language model is unavailable because the configured API key is over quota or rate-limited. Track-list import and iTunes verification still work; generation, chat extraction, and LLM critique need billing/quota restored.";
 }
 
 export function isLLMDisabledError(error: unknown): boolean {

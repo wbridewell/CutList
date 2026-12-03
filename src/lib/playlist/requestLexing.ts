@@ -153,16 +153,19 @@ export function isPlainConversationalMessage(userMessage: string): boolean {
 }
 
 export function parseRequestedTrackCount(userMessage: string): number | null {
-  const match = userMessage.match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:\w+\s+){0,3}(?:songs?|tracks?)\b/i);
-  if (!match) {
-    return null;
+  // Accepts "5 tracks", "5-track playlist", "five great songs"; skips "2 tracks per artist".
+  const pattern = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]+(?:\w+[\s-]+){0,3}?(?:songs?|tracks?)\b(?!\s+(?:per|from each|by the same)\b)/gi;
+  for (const match of userMessage.matchAll(pattern)) {
+    const value = parseNumber(match[1]);
+    if (value != null) {
+      return Math.min(Math.max(value, 1), 20);
+    }
   }
-  const value = parseNumber(match[1]);
-  return value != null ? Math.min(Math.max(value, 1), 20) : null;
+  return null;
 }
 
 export function parseTargetTotalTrackCount(userMessage: string): number | null {
-  const match = userMessage.match(/\b(?:fill|round|bring|build|pump|extend|grow).{0,40}\b(?:to|out to|up to)\s*(\d+)\s*(?:total\s*)?(?:songs?|tracks?)?\b/i)
+  const match = userMessage.match(/\b(?:fill|round|bring|build|pump|extend|grow|top).{0,40}\b(?:to|out to|up to)\s*(\d+)\s*(?:total\s*)?(?:songs?|tracks?)?\b/i)
     ?? userMessage.match(/\b(?:to|at)\s*(\d+)\s*total\s*(?:songs?|tracks?)?\b/i)
     ?? userMessage.match(/\btotal\s+(?:of\s+)?(\d+)\s*(?:songs?|tracks?)\b/i);
   if (!match) {
@@ -188,13 +191,17 @@ export function parseReplacementCount(userMessage: string): number | null {
 }
 
 export function parseTrackLevelDurationLimitMs(userMessage: string): number | null {
-  const match = userMessage.match(/\b(?:tracks?|songs?)\b.{0,20}\b(?:under|below|at most|no longer than)\b.{0,10}(\d+)\s*(?:min|minutes?)\b/i)
-    ?? userMessage.match(/\b(?:under|below|at most|no longer than)\b.{0,10}(\d+)\s*(?:min|minutes?)\b.{0,20}\b(?:tracks?|songs?)\b/i);
-  if (!match) {
-    return null;
-  }
-  const minutes = Number.parseInt(match[1], 10);
-  return Number.isFinite(minutes) ? Math.max(minutes, 1) * 60_000 : null;
+  const text = userMessage.replace(/\b(\d{1,2}):([0-5]\d)\b/g, (_, minutes: string, seconds: string) => `${Number(minutes) * 60 + Number(seconds)} seconds`);
+  const limit = (match: RegExpMatchArray | null): number | null => {
+    if (!match) {
+      return null;
+    }
+    const value = Number.parseInt(match[1], 10);
+    const unit = match[2].toLowerCase();
+    return Number.isFinite(value) ? Math.max(value, 1) * (unit.startsWith("sec") ? 1000 : 60_000) : null;
+  };
+  return limit(text.match(/\b(?:tracks?|songs?)\b.{0,20}\b(?:under|below|at most|no longer than)\b\D{0,10}?(\d+)\s*(min|minutes?|sec|secs|seconds?)\b/i))
+    ?? limit(text.match(/\b(?:under|below|at most|no longer than)\b\D{0,10}?(\d+)\s*(min|minutes?|sec|secs|seconds?)\b.{0,20}\b(?:tracks?|songs?)\b/i));
 }
 
 export function hasReviewSignals(userMessage: string): boolean {
@@ -233,7 +240,8 @@ export function containsAddIntent(text: string): boolean {
   return !isConstraintDeclaration(text) &&
     !isEditSuggestionRequest(text) && (
       /\b(?:add|adding|insert|place|put|slot|drop in|bring in|queue|find|give me|recommend|suggest|fill|round out|build|pump|extend|grow)\b/i.test(text) ||
-      /\bbring\b.{0,30}\b(?:to|up to)\s*\d+/i.test(text)
+      /\bbring\b.{0,30}\b(?:to|up to)\s*\d+/i.test(text) ||
+      /\btop\b.{0,30}\b(?:to|up to)\s*\d+/i.test(text)
     );
 }
 
@@ -270,7 +278,7 @@ export function inferLexedClauseOperations(clause: string): LexedOperationKind[]
     ["analyze", /\b(review|analy[sz]e|critique|what(?:'s| is) working|what should happen next)\b/i],
     ["replace", /\b(replace|replacing|replacement|replacements|swap out|swap|trade out|substitute)\b/i],
     ["remove", /\b(remove|removing|delete|drop|cut|cuts|prune|clear|trim|tighten|compress|reduce|get rid of)\b/i],
-    ["add", /\b(?:add|adding|insert|place|put|slot|drop in|bring in|queue|find|give me|recommend|suggest|fill|round out|build|pump|extend|grow)\b/i],
+    ["add", /\b(?:add|adding|insert|place|put|slot|drop in|bring in|queue|find|give me|recommend|suggest|fill|round out|build|pump|extend|grow|top(?=\b.{0,30}\b(?:to|up to)\s*\d+))\b/i],
     ["reorder", /\b(re-?order|reorganize|resequence|sequence|sequencing|arrange|rearrange|spread out|separate|cluster|group|move .*?(?:earlier|later|around))\b/i]
   ];
 
@@ -324,13 +332,15 @@ export function hasSequencingReviewCue(userMessage: string): boolean {
     /\b(?:sequencing only|sequence only|reorder only|resequence only)\b/i.test(userMessage);
 }
 
+const ANCHOR_END = String.raw`(?=$|[.!?\n]|,\s*(?:and|then)\b|\s+(?:that|which)\s+(?:connect|bridge|lead|flow|transition|work|fit|feel|sound|keep|link|tie|ease|build|carry)\w*)`;
+
 export function parseDeclaredTrackPlacement(userMessage: string): DeclaredTrackPlacement | null {
   if (!hasAddIntent(userMessage)) {
     return null;
   }
 
   const afterValue = captureNamedValue(
-    userMessage.match(/\bafter\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^.!?\n]+?))(?=$|[.!?\n]|,\s*(?:and|then)\b)/i)
+    userMessage.match(new RegExp(String.raw`\bafter\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^.!?\n]+?))${ANCHOR_END}`, "i"))
   );
   if (afterValue) {
     return {
@@ -340,7 +350,7 @@ export function parseDeclaredTrackPlacement(userMessage: string): DeclaredTrackP
   }
 
   const beforeValue = captureNamedValue(
-    userMessage.match(/\bbefore\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^.!?\n]+?))(?=$|[.!?\n]|,\s*(?:and|then)\b)/i)
+    userMessage.match(new RegExp(String.raw`\bbefore\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^.!?\n]+?))${ANCHOR_END}`, "i"))
   );
   if (beforeValue) {
     return {

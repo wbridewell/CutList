@@ -66,6 +66,7 @@ There is no database. Draft and named session persistence live in native app-dat
 - Local draft and session storage make setup easy but are not secure storage.
 - Provider metadata improves quality but cannot guarantee perfect track identity.
 - BPM, vocalist-profile, and energy-trajectory constraints are confidence-aware foundations. They can reject clear known violations, but missing evidence is reported separately from hard constraint failure.
+- External BPM enrichment is deferred, so BPM rules are enforced only when a provider already supplies a tempo. AcousticBrainz was too slow and too stale for interactive use, and SongBPM's terms do not permit automated access; a compliant, responsive source has not been chosen.
 
 ## Current Refactor State
 

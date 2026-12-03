@@ -393,6 +393,8 @@ function validateOperators(
     ? plan.operators
     : defaultOperatorsForTemplate(plan.planTemplate, plan.declaredEntities, plan.parameterHints);
   const hasMutatingOperator = operators.some((operator) => (
+    operator.kind === "add_tracks" ||
+    operator.kind === "update_rules" ||
     operator.kind === "remove_tracks" ||
     operator.kind === "replace_tracks" ||
     operator.kind === "resequence_tracks" ||
@@ -500,30 +502,31 @@ export async function resolveOperatorPlan(
     };
   }
 
-  const intentResult = await parseInstructionIntentDetailed(playlist, userMessage, options);
+  const [intentResult, attempt] = await Promise.all([
+    parseInstructionIntentDetailed(playlist, userMessage, options),
+    attemptLlmContract<{
+      routeFamily: ResolvedOperatorPlan["routeFamily"];
+      executionPolicy: ResolvedOperatorPlan["executionPolicy"];
+      planTemplate: ResolvedOperatorPlan["planTemplate"];
+      replacementMode: ResolvedOperatorPlan["replacementMode"];
+      reviewMode: ResolvedOperatorPlan["reviewMode"];
+      operators: ResolvedOperatorPlan["operators"];
+      declaredEntities: OperatorDeclaredEntities;
+      parameterHints: OperatorParameterHints;
+      confidence: ResolvedOperatorPlan["confidence"];
+      planningNotes: string[];
+    }>(
+      "operatorPlan",
+      operatorPlanPrompt(playlist, userMessage, {
+        conversationContext: options.conversationContext,
+        forceReadOnly: explicitReadOnly,
+        hasPastedTracks: deterministicSignals.hasPastedTracks,
+        trackCount: playlist.tracks.length
+      }),
+      { signal: options.signal }
+    )
+  ]);
   const normalizedIntent = normalizeInstructionIntentLayers(intentResult.intent);
-
-  const attempt = await attemptLlmContract<{
-    routeFamily: ResolvedOperatorPlan["routeFamily"];
-    executionPolicy: ResolvedOperatorPlan["executionPolicy"];
-    planTemplate: ResolvedOperatorPlan["planTemplate"];
-    replacementMode: ResolvedOperatorPlan["replacementMode"];
-    reviewMode: ResolvedOperatorPlan["reviewMode"];
-    operators: ResolvedOperatorPlan["operators"];
-    declaredEntities: OperatorDeclaredEntities;
-    parameterHints: OperatorParameterHints;
-    confidence: ResolvedOperatorPlan["confidence"];
-    planningNotes: string[];
-  }>(
-    "operatorPlan",
-    operatorPlanPrompt(playlist, userMessage, {
-      conversationContext: options.conversationContext,
-      forceReadOnly: explicitReadOnly,
-      hasPastedTracks: deterministicSignals.hasPastedTracks,
-      trackCount: playlist.tracks.length
-    }),
-    { signal: options.signal }
-  );
 
   const candidatePlan = !attempt || attempt.status === "fallback"
     ? operatorPlanFromInstructionIntent(intentResult.intent, parameterHints, detectedPlacement, replacementMode, replacementTarget)

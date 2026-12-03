@@ -45,8 +45,13 @@ pub fn desktop_reveal_in_file_manager(path: String) -> Result<Value, String> {
 // either swallowed by the CSP or navigates the app away. This command opens only the
 // project's own GitHub pages in the system browser, which is narrower than a general
 // opener and keeps the capability file unchanged.
-pub(crate) const EXTERNAL_URL_ALLOWED_PREFIXES: [&str; 1] =
-    ["https://github.com/wbridewell/CutList"];
+pub(crate) const EXTERNAL_URL_ALLOWED_PREFIXES: [&str; 5] = [
+    "https://github.com/wbridewell/CutList",
+    "https://music.apple.com",
+    "https://itunes.apple.com",
+    "music://music.apple.com",
+    "music://itunes.apple.com",
+];
 
 pub(crate) fn validate_external_url(url: &str) -> Result<(), String> {
     let safe_chars = url.chars().all(|character| {
@@ -136,6 +141,17 @@ mod tests {
                 .is_ok()
         );
         assert!(super::validate_external_url("https://github.com/wbridewell/CutList").is_ok());
+        assert!(
+            super::validate_external_url("https://music.apple.com/us/album/disorder/544360292")
+                .is_ok()
+        );
+        assert!(
+            super::validate_external_url("https://itunes.apple.com/us/album/id544360292").is_ok()
+        );
+        assert!(
+            super::validate_external_url("music://music.apple.com/us/album/disorder/544360292?i=544360312")
+                .is_ok()
+        );
     }
 
     #[test]

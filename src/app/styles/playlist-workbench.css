@@ -57,9 +57,13 @@
 }
 
 .playlist-summary,
-.playlist-tracks,
+.playlist-tracks {
+  border-color: rgba(255, 189, 67, 0.22);
+}
 
-.command-composer,
+.command-composer {
+  border-color: rgba(78, 231, 224, 0.25);
+}
 
 .section-header {
   align-items: flex-start;
@@ -214,7 +218,10 @@
 .playlist-support-block {
   display: grid;
   gap: 0.35rem;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 0.7rem;
+  min-width: 0;
+  width: 100%;
 }
 
 .playlist-support-block p {
@@ -223,19 +230,101 @@
 }
 
 .playlist-details-dialog {
-  max-width: 34rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 36rem;
 }
 
 .playlist-details-dialog-head {
   align-items: center;
+  background: var(--surface-raised);
   display: flex;
   gap: 0.75rem;
   justify-content: space-between;
-  margin-bottom: 0.85rem;
+  margin-bottom: 0;
+  padding-bottom: 0.25rem;
+  position: sticky;
+  top: -1.2rem;
+  z-index: 1;
 }
 
 .playlist-details-dialog-head h2 {
   margin-bottom: 0;
+}
+
+.apple-music-panel {
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  width: 100%;
+}
+
+.apple-music-unmatched-header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.apple-music-unmatched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  list-style: none;
+  margin: 0.25rem 0 0;
+  max-height: 15rem;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 0.5rem 0 0;
+  scrollbar-gutter: stable;
+  width: 100%;
+}
+
+.apple-music-unmatched-row {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(154, 198, 152, 0.16);
+  border-radius: 0.6rem;
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.75rem;
+  justify-content: space-between;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  width: 100%;
+}
+
+.apple-music-unmatched-track {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.apple-music-unmatched-title {
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apple-music-unmatched-artist {
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apple-music-unmatched-row button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .curator-workbench {
@@ -252,7 +341,13 @@
   gap: 0.75rem;
   min-height: 0;
   overflow: visible;
-  padding-right: 6.55rem;
+  padding-right: 5.85rem;
+  transition: opacity 140ms ease;
+}
+
+.curator-workbench[data-drawer-open="true"] > .curator-main {
+  opacity: 0.18;
+  pointer-events: none;
 }
 
 .chat-primary-region {

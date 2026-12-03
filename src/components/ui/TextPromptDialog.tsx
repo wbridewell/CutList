@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 type Props = {
   cancelLabel?: string;
@@ -26,6 +26,17 @@ export function TextPromptDialog({
   const [value, setValue] = useState(defaultValue);
   const trimmed = value.trim();
 
+  useEffect(() => {
+    const handleWindowKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", handleWindowKeyDown);
+    return () => window.removeEventListener("keydown", handleWindowKeyDown);
+  }, [onCancel]);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (trimmed) {
@@ -33,7 +44,7 @@ export function TextPromptDialog({
     }
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLFormElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
       onCancel();
@@ -41,12 +52,13 @@ export function TextPromptDialog({
   }
 
   return (
-    <div className="dialog-backdrop" role="presentation">
+    <div className="dialog-backdrop" role="presentation" onClick={onCancel}>
       <form
         aria-labelledby="text-prompt-dialog-title"
         aria-modal="true"
         className="dialog"
         role="dialog"
+        onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
         onSubmit={submit}
       >

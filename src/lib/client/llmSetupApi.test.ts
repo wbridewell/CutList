@@ -14,7 +14,7 @@ describe("LLM setup client cache", () => {
       localSettingsPresent: false,
       status: {
         provider: "gemini",
-        model: "gemini-2.5-flash",
+        model: "gemini-3.5-flash-lite",
         timeoutMs: 120000,
         curatorPersona: "razor",
         configured: false,

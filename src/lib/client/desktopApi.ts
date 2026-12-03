@@ -3,6 +3,8 @@
 import {
   desktopCommandNames,
   desktopProgressEventName,
+  type AppleMusicReadPlaylistPayload,
+  type AppleMusicSendPayload,
   type DeleteProviderSecretPayload,
   type DesktopBackendResultMap,
   type DesktopErrorCode,
@@ -206,4 +208,20 @@ export async function deleteDesktopProviderSecret(payload: DeleteProviderSecretP
   } catch (error) {
     throw normalizeDesktopError(error);
   }
+}
+
+export function getDesktopAppleMusicStatus() {
+  return invokeDesktop<DesktopBackendResultMap["getAppleMusicStatus"]>(desktopCommandNames.getAppleMusicStatus);
+}
+
+export function sendDesktopToAppleMusic(payload: AppleMusicSendPayload) {
+  return invokeDesktop<DesktopBackendResultMap["sendToAppleMusic"]>(desktopCommandNames.sendToAppleMusic, payload);
+}
+
+export function listDesktopAppleMusicPlaylists() {
+  return invokeDesktop<DesktopBackendResultMap["listAppleMusicPlaylists"]>(desktopCommandNames.listAppleMusicPlaylists);
+}
+
+export function readDesktopAppleMusicPlaylist(payload: AppleMusicReadPlaylistPayload) {
+  return invokeDesktop<DesktopBackendResultMap["readAppleMusicPlaylist"]>(desktopCommandNames.readAppleMusicPlaylist, payload);
 }
