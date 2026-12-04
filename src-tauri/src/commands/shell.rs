@@ -141,17 +141,17 @@ mod tests {
                 .is_ok()
         );
         assert!(super::validate_external_url("https://github.com/wbridewell/CutList").is_ok());
-        assert!(
-            super::validate_external_url("https://music.apple.com/us/album/disorder/544360292")
-                .is_ok()
-        );
+        assert!(super::validate_external_url(
+            "https://music.apple.com/us/album/disorder/544360292"
+        )
+        .is_ok());
         assert!(
             super::validate_external_url("https://itunes.apple.com/us/album/id544360292").is_ok()
         );
-        assert!(
-            super::validate_external_url("music://music.apple.com/us/album/disorder/544360292?i=544360312")
-                .is_ok()
-        );
+        assert!(super::validate_external_url(
+            "music://music.apple.com/us/album/disorder/544360292?i=544360312"
+        )
+        .is_ok());
     }
 
     #[test]

@@ -48,10 +48,7 @@ pub(crate) fn sanitize_playlist_name(raw: &str) -> String {
     }
 }
 
-pub(crate) fn build_send_payload(
-    playlist_title: &str,
-    tracks: &[AppleMusicTrackInput],
-) -> Value {
+pub(crate) fn build_send_payload(playlist_title: &str, tracks: &[AppleMusicTrackInput]) -> Value {
     let items: Vec<Value> = tracks
         .iter()
         .map(|track| {
@@ -85,7 +82,8 @@ fn run_jxa(script: &str, env_vars: &[(&str, &str)]) -> Result<String, DesktopErr
     })?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let message = if stderr.contains("-1743") || stderr.to_lowercase().contains("not authorized")
+        let message = if stderr.contains("-1743")
+            || stderr.to_lowercase().contains("not authorized")
         {
             "macOS denied Automation access to Music. Allow The CutList under System Settings -> Privacy & Security -> Automation.".to_string()
         } else if stderr.is_empty() {
@@ -348,7 +346,10 @@ pub async fn desktop_read_apple_music_playlist(
     payload: Option<Value>,
 ) -> Result<Value, DesktopError> {
     let payload_value = payload.ok_or_else(|| {
-        DesktopError::new("invalid_payload", "Apple Music playlist payload is missing.")
+        DesktopError::new(
+            "invalid_payload",
+            "Apple Music playlist payload is missing.",
+        )
     })?;
     let request: AppleMusicReadPlaylistPayload =
         serde_json::from_value(payload_value).map_err(|error| {
@@ -358,7 +359,12 @@ pub async fn desktop_read_apple_music_playlist(
             )
         })?;
     if request.playlist_name.trim().is_empty()
-        && request.playlist_id.as_deref().unwrap_or("").trim().is_empty()
+        && request
+            .playlist_id
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .is_empty()
     {
         return Err(DesktopError::new(
             "invalid_payload",
