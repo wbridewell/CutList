@@ -10,6 +10,12 @@ import {
   saveDesktopWorkspaceState,
   testDesktopLlmSetup
 } from "@/lib/desktop/backend";
+import {
+  desktopConnectSpotify,
+  desktopListSpotifyPlaylists,
+  desktopReadSpotifyPlaylist,
+  desktopSendToSpotify
+} from "@/lib/desktop/spotify";
 import type { DesktopBackendPayloadMap, DesktopBackendResultMap, DesktopError } from "@/lib/desktop/contracts";
 import { classifyBackendError } from "@/lib/desktop/errors";
 import { timeAsync } from "@/lib/debug/timing";
@@ -39,19 +45,28 @@ type ErrorLine = {
 // handled natively by Rust and never reaches stdin here.
 type BackendCommand =
   | "analyzePlaylist"
+  | "connectSpotify"
   | "exportPlaylist"
   | "getLlmSetup"
   | "importChat"
+  | "listSpotifyPlaylists"
   | "planUserRequest"
   | "playlistMessage"
+  | "readSpotifyPlaylist"
   | "saveLlmSetup"
   | "saveWorkspaceState"
+  | "sendToSpotify"
   | "testLlmSetup"
   | "verifyTracks";
 
-// Rust turns the raw export into a saved/cancelled result after the native dialog, so
-// the Node side of exportPlaylist returns the content itself, not DesktopExportResult.
-type BackendResult<K extends BackendCommand> = K extends "exportPlaylist" ? ExportResponse : DesktopBackendResultMap[K];
+// Rust turns the raw export into a saved/cancelled result after the native dialog, and
+// strips/persists Spotify OAuth session objects in the OS keychain before returning to the UI.
+type BackendResult<K extends BackendCommand> =
+  K extends "exportPlaylist"
+    ? ExportResponse
+    : K extends "connectSpotify" | "sendToSpotify" | "listSpotifyPlaylists" | "readSpotifyPlaylist"
+      ? unknown
+      : DesktopBackendResultMap[K];
 
 type BackendHandlers = {
   [K in BackendCommand]: (payload: DesktopBackendPayloadMap[K]) => BackendResult<K> | Promise<BackendResult<K>>;
@@ -63,17 +78,21 @@ function writeLine(line: ProgressLine | ResultLine | ErrorLine): void {
 
 const handlers: BackendHandlers = {
   analyzePlaylist: (payload) => desktopAnalyzePlaylist(payload),
+  connectSpotify: (payload) => desktopConnectSpotify(payload),
   exportPlaylist: (payload) => desktopExportPlaylist(payload),
   getLlmSetup: () => getDesktopLlmSetup(),
   importChat: (payload) => desktopImportChat(payload),
+  listSpotifyPlaylists: (payload) => desktopListSpotifyPlaylists(payload),
   planUserRequest: (payload) => desktopPlanUserRequest(payload),
   playlistMessage: (payload) => desktopPlaylistMessage(payload, {
     onProgress(event) {
       writeLine({ type: "progress", event });
     }
   }),
+  readSpotifyPlaylist: (payload) => desktopReadSpotifyPlaylist(payload),
   saveLlmSetup: (payload) => saveDesktopLlmSetup(payload),
   saveWorkspaceState: (payload) => saveDesktopWorkspaceState(payload?.state ?? null),
+  sendToSpotify: (payload) => desktopSendToSpotify(payload),
   testLlmSetup: (payload) => testDesktopLlmSetup(payload),
   verifyTracks: (payload) => desktopVerifyTracks(payload)
 };

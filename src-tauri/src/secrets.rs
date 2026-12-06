@@ -32,6 +32,35 @@ pub fn get_provider_secret(provider: &str) -> Option<String> {
     entry_for(provider).ok()?.get_password().ok()
 }
 
+const SPOTIFY_KEYCHAIN_SERVICE: &str = "the-cutlist";
+
+fn spotify_session_entry() -> Result<Entry, String> {
+    Entry::new(SPOTIFY_KEYCHAIN_SERVICE, "spotify-oauth")
+        .map_err(|error| format!("Failed to access the system keychain: {error}"))
+}
+
+pub fn set_spotify_session_json(session_json: &str) -> Result<(), String> {
+    spotify_session_entry()?
+        .set_password(session_json)
+        .map_err(|error| {
+            format!("Failed to save Spotify credentials to the system keychain: {error}")
+        })
+}
+
+pub fn get_spotify_session_json() -> Option<String> {
+    spotify_session_entry().ok()?.get_password().ok()
+}
+
+pub fn delete_spotify_session_json() -> Result<(), String> {
+    match spotify_session_entry()?.delete_credential() {
+        Ok(()) => Ok(()),
+        Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(format!(
+            "Failed to remove Spotify credentials from the system keychain: {error}"
+        )),
+    }
+}
+
 // Stores the secret and then reads it back through a fresh Entry. Callers that are about
 // to discard another copy of the secret (see the plaintext-settings migration in main.rs)
 // must use this instead of set_provider_secret so a backend that accepts writes but can't

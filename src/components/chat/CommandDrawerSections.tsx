@@ -2,9 +2,19 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ConversationTimeline, RejectedCandidatesDisclosure } from "@/components/chat/ConversationTimeline";
-import { listDesktopAppleMusicPlaylists, readDesktopAppleMusicPlaylist } from "@/lib/client/desktopApi";
+import {
+  listDesktopAppleMusicPlaylists,
+  listDesktopSpotifyPlaylists,
+  readDesktopAppleMusicPlaylist,
+  readDesktopSpotifyPlaylist
+} from "@/lib/client/desktopApi";
 import { isTauriApp } from "@/lib/client/tauriRuntime";
-import type { AppleMusicPlaylistSummary, AppleMusicReadPlaylistResult } from "@/lib/desktop/contracts";
+import type {
+  AppleMusicPlaylistSummary,
+  AppleMusicReadPlaylistResult,
+  SpotifyPlaylistSummary,
+  SpotifyReadPlaylistResult
+} from "@/lib/desktop/contracts";
 import {
   issueInboxSummary,
   reviewBasisLabel,
@@ -444,6 +454,7 @@ export function InputsSection({
   importText,
   onImportAppleMusicPlaylist,
   onImportChat,
+  onImportSpotifyPlaylist,
   onImportTextChange,
   onSeedTextChange,
   onVerifySeeds,
@@ -451,8 +462,15 @@ export function InputsSection({
 }: {
   busy: boolean;
   importText: string;
-  onImportAppleMusicPlaylist?: (playlist: AppleMusicReadPlaylistResult) => void;
+  onImportAppleMusicPlaylist?: (
+    playlist: AppleMusicReadPlaylistResult,
+    options?: { replaceExisting?: boolean }
+  ) => Promise<void>;
   onImportChat: () => void;
+  onImportSpotifyPlaylist?: (
+    playlist: SpotifyReadPlaylistResult,
+    options?: { replaceExisting?: boolean }
+  ) => Promise<void>;
   onImportTextChange: (value: string) => void;
   onSeedTextChange: (value: string) => void;
   onVerifySeeds: () => void;
@@ -462,7 +480,55 @@ export function InputsSection({
   const [selectedApplePlaylistId, setSelectedApplePlaylistId] = useState<string>("");
   const [appleLoading, setAppleLoading] = useState(false);
   const [appleStatus, setAppleStatus] = useState<string | null>(null);
+  const [spotifyPlaylists, setSpotifyPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
+  const [selectedSpotifyPlaylistId, setSelectedSpotifyPlaylistId] = useState<string>("");
+  const [spotifyLoading, setSpotifyLoading] = useState(false);
+  const [spotifyStatus, setSpotifyStatus] = useState<string | null>(null);
+  const [replaceExistingOnImport, setReplaceExistingOnImport] = useState(true);
   const showAppleMusicImport = isTauriApp() && Boolean(onImportAppleMusicPlaylist);
+  const showSpotifyImport = isTauriApp() && Boolean(onImportSpotifyPlaylist);
+
+  async function loadSpotifyPlaylists() {
+    setSpotifyLoading(true);
+    setSpotifyStatus(null);
+    try {
+      const result = await listDesktopSpotifyPlaylists();
+      setSpotifyPlaylists(result.playlists);
+      setSelectedSpotifyPlaylistId(result.playlists[0]?.id ?? "");
+      if (result.playlists.length === 0) {
+        setSpotifyStatus("No non-empty playlists were found in your Spotify account.");
+      }
+    } catch (error) {
+      setSpotifyStatus(error instanceof Error ? error.message : "Could not read playlists from Spotify.");
+    } finally {
+      setSpotifyLoading(false);
+    }
+  }
+
+  async function importSelectedSpotifyPlaylist() {
+    const selected = spotifyPlaylists.find((item) => item.id === selectedSpotifyPlaylistId);
+    if (!selected || !onImportSpotifyPlaylist) {
+      return;
+    }
+    setSpotifyLoading(true);
+    setSpotifyStatus(`Reading "${selected.name}" from Spotify...`);
+    try {
+      const result = await readDesktopSpotifyPlaylist({
+        playlistId: selected.id,
+        playlistName: selected.name
+      });
+      if (result.tracks.length === 0) {
+        setSpotifyStatus(`"${result.playlistName}" has no readable tracks.`);
+        return;
+      }
+      await onImportSpotifyPlaylist(result, { replaceExisting: replaceExistingOnImport });
+      setSpotifyStatus(`Imported "${result.playlistName}" (${result.tracks.length} Spotify-verified track${result.tracks.length === 1 ? "" : "s"}).`);
+    } catch (error) {
+      setSpotifyStatus(error instanceof Error ? error.message : "Could not import playlist from Spotify.");
+    } finally {
+      setSpotifyLoading(false);
+    }
+  }
 
   async function loadApplePlaylists() {
     setAppleLoading(true);
@@ -487,7 +553,7 @@ export function InputsSection({
       return;
     }
     setAppleLoading(true);
-    setAppleStatus(null);
+    setAppleStatus(`Reading "${selected.name}" from Apple Music...`);
     try {
       const result = await readDesktopAppleMusicPlaylist({
         playlistId: selected.id,
@@ -497,7 +563,9 @@ export function InputsSection({
         setAppleStatus(`"${result.playlistName}" has no readable tracks.`);
         return;
       }
-      onImportAppleMusicPlaylist(result);
+      setAppleStatus(`Verifying ${result.tracks.length} track${result.tracks.length === 1 ? "" : "s"} from "${result.playlistName}"...`);
+      await onImportAppleMusicPlaylist(result, { replaceExisting: replaceExistingOnImport });
+      setAppleStatus(`Imported "${result.playlistName}" (${result.tracks.length} track${result.tracks.length === 1 ? "" : "s"}).`);
     } catch (error) {
       setAppleStatus(error instanceof Error ? error.message : "Could not import playlist from Apple Music.");
     } finally {
@@ -511,7 +579,20 @@ export function InputsSection({
         <h3>Import</h3>
         <span className="chip">Add known material</span>
       </div>
-      <p className="drawer-note">Paste a draft for bulk import, pull directly from Apple Music, or add a few known tracks as verified seeds.</p>
+      <p className="drawer-note">Paste a draft for bulk import, pull directly from Apple Music or Spotify, or add a few known tracks as verified seeds.</p>
+      {showAppleMusicImport || showSpotifyImport ? (
+        <label className="field">
+          <span style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+            <input
+              type="checkbox"
+              checked={replaceExistingOnImport}
+              disabled={busy || appleLoading || spotifyLoading}
+              onChange={(event) => setReplaceExistingOnImport(event.target.checked)}
+            />
+            Replace current playlist when importing from Apple Music / Spotify
+          </span>
+        </label>
+      ) : null}
       {showAppleMusicImport ? (
         <div className="shelf-block form">
           <h4>Import from Apple Music</h4>
@@ -546,6 +627,42 @@ export function InputsSection({
             </>
           ) : null}
           {appleStatus ? <p className="drawer-note">{appleStatus}</p> : null}
+        </div>
+      ) : null}
+      {showSpotifyImport ? (
+        <div className="shelf-block form">
+          <h4>Import from Spotify</h4>
+          <p className="drawer-note">Reads playlists from your connected Spotify account (connect once in Outputs -&gt; Spotify) and verifies tracks directly via Spotify&apos;s catalog.</p>
+          <button className="button-secondary" type="button" disabled={busy || spotifyLoading} onClick={() => void loadSpotifyPlaylists()}>
+            {spotifyLoading ? "Reading Spotify..." : spotifyPlaylists.length > 0 ? "Refresh Spotify playlists" : "Load Spotify playlists"}
+          </button>
+          {spotifyPlaylists.length > 0 ? (
+            <>
+              <label className="field">
+                <span>Spotify playlist</span>
+                <select
+                  value={selectedSpotifyPlaylistId}
+                  disabled={busy || spotifyLoading}
+                  onChange={(event) => setSelectedSpotifyPlaylistId(event.target.value)}
+                >
+                  {spotifyPlaylists.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} ({item.trackCount} track{item.trackCount === 1 ? "" : "s"})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="button-primary"
+                type="button"
+                disabled={busy || spotifyLoading || !selectedSpotifyPlaylistId}
+                onClick={() => void importSelectedSpotifyPlaylist()}
+              >
+                Import and verify playlist
+              </button>
+            </>
+          ) : null}
+          {spotifyStatus ? <p className="drawer-note">{spotifyStatus}</p> : null}
         </div>
       ) : null}
       <div className="shelf-block form">

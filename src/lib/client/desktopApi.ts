@@ -13,7 +13,10 @@ import {
   type DesktopProgressPayload,
   type DesktopPlaylistMessagePayload,
   type DesktopRevealPathPayload,
-  type SetProviderSecretPayload
+  type SetProviderSecretPayload,
+  type SpotifyConnectPayload,
+  type SpotifyReadPlaylistPayload,
+  type SpotifySendPayload
 } from "@/lib/desktop/contracts";
 import { emitReviewRoutingTrace } from "@/lib/debug/reviewRouting";
 import { getTauriCore, getTauriEvent } from "@/lib/client/tauriRuntime";
@@ -224,4 +227,28 @@ export function listDesktopAppleMusicPlaylists() {
 
 export function readDesktopAppleMusicPlaylist(payload: AppleMusicReadPlaylistPayload) {
   return invokeDesktop<DesktopBackendResultMap["readAppleMusicPlaylist"]>(desktopCommandNames.readAppleMusicPlaylist, payload);
+}
+
+export function getDesktopSpotifyStatus() {
+  return invokeDesktop<DesktopBackendResultMap["getSpotifyStatus"]>(desktopCommandNames.getSpotifyStatus);
+}
+
+export function connectDesktopSpotify(payload: SpotifyConnectPayload) {
+  return invokeDesktop<DesktopBackendResultMap["connectSpotify"]>(desktopCommandNames.connectSpotify, payload);
+}
+
+export function disconnectDesktopSpotify() {
+  return invokeDesktop<DesktopBackendResultMap["disconnectSpotify"]>(desktopCommandNames.disconnectSpotify);
+}
+
+export function sendDesktopToSpotify(payload: SpotifySendPayload) {
+  return invokeDesktop<DesktopBackendResultMap["sendToSpotify"]>(desktopCommandNames.sendToSpotify, payload);
+}
+
+export function listDesktopSpotifyPlaylists() {
+  return invokeDesktop<DesktopBackendResultMap["listSpotifyPlaylists"]>(desktopCommandNames.listSpotifyPlaylists);
+}
+
+export function readDesktopSpotifyPlaylist(payload: SpotifyReadPlaylistPayload) {
+  return invokeDesktop<DesktopBackendResultMap["readSpotifyPlaylist"]>(desktopCommandNames.readSpotifyPlaylist, payload);
 }

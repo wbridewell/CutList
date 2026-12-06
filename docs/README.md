@@ -2,6 +2,7 @@
 
 - [Usage](USAGE.md)
 - [Apple Music integration (macOS)](APPLE_MUSIC.md)
+- [Spotify integration](SPOTIFY.md)
 - [Demo video script](DEMO_VIDEO_SCRIPT.md)
 - [First-run alpha](FIRST_RUN_ALPHA.md)
 - [Product strategy](PRODUCT_STRATEGY.md)

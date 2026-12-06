@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-05
+
+- Added local Spotify OAuth 2.0 PKCE integration (`127.0.0.1:43821` loopback callback, bring-your-own Client ID, OS Keychain token storage under `the-cutlist` / `spotify-oauth`) with guided setup in **Outputs -> Spotify** and `docs/SPOTIFY.md`.
+- Added **Send to Spotify** (using Spotify's `/items` playlist API, reusing exact `spotify:track:<id>` for Spotify-imported tracks, then ISRC and normalized `track + artist` matching) and **Import from Spotify** (direct catalog verification without MusicBrainz/iTunes re-lookup, falling back only for local-only files).
+- Added local macOS **Apple Music** integration (`Music.app` via JXA) for importing playlists and sending matched library tracks directly to a new playlist, with `music://` deep-links for opening unmatched catalog tracks in `Music.app` and `docs/APPLE_MUSIC.md`.
+- Added a **Replace current playlist when importing from Apple Music / Spotify** toggle (checked by default) and inline import progress/status feedback, plus scrollable **Outputs** dialog layout polish.
+- Applied dependency security updates (`next` `15.5.29`, `vitest` `4.1.12`).
+
 ## 0.2.1 - 2026-12-03
 
 - Restored pruned workbench and persona-card CSS rules, improved responsive layouts (`960x720` and mobile), added `Escape` dismissal for drawers and dialogs, and defaulted Gemini to `gemini-3.5-flash-lite`.

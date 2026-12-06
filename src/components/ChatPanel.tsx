@@ -29,7 +29,7 @@ import {
   type ClientWorkflowResult
 } from "@/lib/client/workflows";
 import { planPlaylistRequest } from "@/lib/client/desktopPlaylistBridge";
-import type { AppleMusicReadPlaylistResult } from "@/lib/desktop/contracts";
+import type { AppleMusicReadPlaylistResult, SpotifyReadPlaylistResult } from "@/lib/desktop/contracts";
 import { emitReviewRoutingTrace } from "@/lib/debug/reviewRouting";
 import {
   createCuratorUndoHistoryEntry,
@@ -46,8 +46,9 @@ import {
   type PlaylistOperationUndoPayload
 } from "@/lib/playlist/operations";
 import { parseDiscoveryRadiusOverride } from "@/lib/playlist/discoveryRadius";
-import { nowIso, touchPlaylist, updatePlaylistDiscoveryRadius } from "@/lib/playlist/state";
-import type { AnalyzePlaylistResponse, AttemptedMatch, PlaylistState, PrecomputedOperatorPlan, ReviewSuggestion } from "@/types/playlist";
+import { formatRuntime } from "@/lib/playlist/runtime";
+import { addTracksToPlaylist, nowIso, touchPlaylist, updatePlaylistDiscoveryRadius } from "@/lib/playlist/state";
+import type { AnalyzePlaylistResponse, AttemptedMatch, PlaylistState, PrecomputedOperatorPlan, ReviewSuggestion, Track } from "@/types/playlist";
 
 export { createCompletedRequestMessages, createRequestMessageList } from "@/lib/client/workflows";
 
@@ -696,21 +697,120 @@ export function ChatPanel({
     }
   }
 
-  async function importAppleMusicPlaylist(imported: AppleMusicReadPlaylistResult) {
+  async function importAppleMusicPlaylist(
+    imported: AppleMusicReadPlaylistResult,
+    options: { replaceExisting?: boolean } = {}
+  ) {
     if (imported.tracks.length === 0) {
       return;
     }
     autoOpenIssuesRef.current = true;
     setBusy(true);
     try {
-      const targetPlaylist = !playlist.title || playlist.title === "The CutList" || playlist.title === "Untitled CutList"
-        ? { ...playlist, title: imported.playlistName }
-        : playlist;
+      const targetPlaylist = options.replaceExisting
+        ? {
+            ...playlist,
+            title: imported.playlistName,
+            mood: null,
+            arc: null,
+            tracks: []
+          }
+        : (!playlist.title || playlist.title === "The CutList" || playlist.title === "Untitled CutList"
+          ? { ...playlist, title: imported.playlistName }
+          : playlist);
       const lines = imported.tracks
         .map((track) => (track.artist ? `${track.artist} - ${track.title}` : track.title))
         .join("\n");
       const result = await runSeedVerificationWorkflow({ playlist: targetPlaylist, seedText: lines });
       applyWorkflowResult(result);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function importSpotifyPlaylist(
+    imported: SpotifyReadPlaylistResult,
+    options: { replaceExisting?: boolean } = {}
+  ) {
+    if (imported.tracks.length === 0) {
+      return;
+    }
+    autoOpenIssuesRef.current = true;
+    setBusy(true);
+    try {
+      const basePlaylist = options.replaceExisting
+        ? {
+            ...playlist,
+            title: imported.playlistName,
+            mood: null,
+            arc: null,
+            tracks: []
+          }
+        : (!playlist.title || playlist.title === "The CutList" || playlist.title === "Untitled CutList"
+          ? { ...playlist, title: imported.playlistName }
+          : playlist);
+
+      const spotifyVerified: Track[] = [];
+      const unverifiedLocalLines: string[] = [];
+
+      for (const track of imported.tracks) {
+        if (track.sourceId) {
+          spotifyVerified.push({
+            id: `spotify:${track.sourceId}`,
+            title: track.title,
+            artist: track.artist || "Unknown Artist",
+            album: track.album,
+            durationMs: track.durationMs,
+            runtime: formatRuntime(track.durationMs),
+            verified: true,
+            source: "spotify",
+            sourceId: track.sourceId,
+            sourceUrl: track.sourceUrl,
+            isrcs: track.isrcs.length > 0 ? track.isrcs : undefined,
+            artworkUrl: track.artworkUrl,
+            explicit: track.explicit,
+            releaseDate: track.releaseDate,
+            vibeTags: [],
+            genreTags: [],
+            rationale: null,
+            fitNotes: null,
+            energy: null,
+            bpm: null,
+            bpmConfidence: null,
+            vocalProfile: null,
+            vocalProfileConfidence: null,
+            evidenceNotes: [],
+            verificationNote: "Verified directly by Spotify.",
+            verificationConfidence: "high"
+          });
+        } else {
+          unverifiedLocalLines.push(track.artist ? `${track.artist} - ${track.title}` : track.title);
+        }
+      }
+
+      const withSpotifyTracks = addTracksToPlaylist(basePlaylist, spotifyVerified);
+
+      if (unverifiedLocalLines.length > 0) {
+        const result = await runSeedVerificationWorkflow({
+          playlist: withSpotifyTracks,
+          seedText: unverifiedLocalLines.join("\n")
+        });
+        applyWorkflowResult({
+          ...result,
+          assistantMessage: {
+            role: "assistant",
+            content: `Imported ${spotifyVerified.length} Spotify-verified track${spotifyVerified.length === 1 ? "" : "s"} from "${imported.playlistName}". ${result.assistantMessage?.content ?? ""}`.trim()
+          }
+        });
+      } else {
+        applyWorkflowResult({
+          assistantMessage: {
+            role: "assistant",
+            content: `Imported ${spotifyVerified.length} verified track${spotifyVerified.length === 1 ? "" : "s"} directly from Spotify playlist "${imported.playlistName}".`
+          },
+          nextPlaylist: withSpotifyTracks
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -826,7 +926,8 @@ export function ChatPanel({
           onAcceptMatch={acceptMatch}
           onDeleteSession={onDeleteSession}
           onIgnoreSuggestion={ignoreReviewSuggestion}
-          onImportAppleMusicPlaylist={(imported) => void importAppleMusicPlaylist(imported)}
+          onImportAppleMusicPlaylist={(imported, options) => importAppleMusicPlaylist(imported, options)}
+          onImportSpotifyPlaylist={(imported, options) => importSpotifyPlaylist(imported, options)}
           onImportChat={() => void importChat()}
           onImportTextChange={setImportText}
           onLoadSession={onLoadSession}

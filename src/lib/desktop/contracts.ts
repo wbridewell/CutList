@@ -41,25 +41,31 @@ export type DesktopError = {
 export const desktopCommandNames = {
   analyzePlaylist: "desktop_analyze_playlist",
   cancelRequest: "desktop_cancel_request",
+  connectSpotify: "desktop_connect_spotify",
+  deleteProviderSecret: "desktop_delete_provider_secret",
+  disconnectSpotify: "desktop_disconnect_spotify",
   exportPlaylist: "desktop_export_playlist",
   getAppleMusicStatus: "desktop_get_apple_music_status",
   getLlmSetup: "desktop_get_llm_setup",
   getLogPath: "desktop_get_log_path",
+  getSpotifyStatus: "desktop_get_spotify_status",
   getWorkspaceState: "desktop_get_workspace_state",
   importChat: "desktop_import_chat",
   listAppleMusicPlaylists: "desktop_list_apple_music_playlists",
+  listSpotifyPlaylists: "desktop_list_spotify_playlists",
   openExternalUrl: "desktop_open_external_url",
   planUserRequest: "desktop_plan_user_request",
   playlistMessage: "desktop_playlist_message",
   quarantineWorkspaceState: "desktop_quarantine_workspace_state",
   quit: "desktop_quit",
   readAppleMusicPlaylist: "desktop_read_apple_music_playlist",
+  readSpotifyPlaylist: "desktop_read_spotify_playlist",
   revealInFileManager: "desktop_reveal_in_file_manager",
   saveLlmSetup: "desktop_save_llm_setup",
   saveWorkspaceState: "desktop_save_workspace_state",
   sendToAppleMusic: "desktop_send_to_apple_music",
+  sendToSpotify: "desktop_send_to_spotify",
   setProviderSecret: "desktop_set_provider_secret",
-  deleteProviderSecret: "desktop_delete_provider_secret",
   testLlmSetup: "desktop_test_llm_setup",
   toggleDevTools: "desktop_toggle_devtools",
   verifyTracks: "desktop_verify_tracks"
@@ -249,25 +255,104 @@ export type AppleMusicReadPlaylistResult = {
   tracks: AppleMusicReadPlaylistTrack[];
 };
 
+export type SpotifyStatusResult = {
+  configured: boolean;
+  connected: boolean;
+  clientId: string | null;
+  displayName: string | null;
+  redirectUri: string;
+};
+
+export type SpotifyConnectPayload = {
+  clientId: string;
+};
+
+export type SpotifySendTrackInput = {
+  title: string;
+  artist: string;
+  album?: string | null;
+  isrc?: string | null;
+  spotifyId?: string | null;
+};
+
+export type SpotifySendPayload = {
+  playlistTitle: string;
+  playlistDescription?: string | null;
+  isPublic?: boolean;
+  tracks: SpotifySendTrackInput[];
+};
+
+export type SpotifyUnmatchedTrack = {
+  title: string;
+  artist: string;
+};
+
+export type SpotifySendResult = {
+  status: "sent";
+  playlistName: string;
+  playlistUrl: string | null;
+  matchedCount: number;
+  unmatchedTracks: SpotifyUnmatchedTrack[];
+};
+
+export type SpotifyPlaylistSummary = {
+  id: string;
+  name: string;
+  trackCount: number;
+};
+
+export type SpotifyListPlaylistsResult = {
+  playlists: SpotifyPlaylistSummary[];
+};
+
+export type SpotifyReadPlaylistPayload = {
+  playlistId: string;
+  playlistName: string;
+};
+
+export type SpotifyReadPlaylistTrack = {
+  sourceId: string | null;
+  title: string;
+  artist: string;
+  album: string | null;
+  durationMs: number | null;
+  explicit: boolean | null;
+  releaseDate: string | null;
+  artworkUrl: string | null;
+  sourceUrl: string | null;
+  isrcs: string[];
+};
+
+export type SpotifyReadPlaylistResult = {
+  playlistName: string;
+  tracks: SpotifyReadPlaylistTrack[];
+};
+
 export type DesktopBackendPayloadMap = {
   analyzePlaylist: DesktopAnalyzePayload;
+  connectSpotify: SpotifyConnectPayload;
+  disconnectSpotify: undefined;
   exportPlaylist: DesktopExportPayload;
   getAppleMusicStatus: undefined;
   getLlmSetup: undefined;
   getLogPath: undefined;
+  getSpotifyStatus: undefined;
   getWorkspaceState: undefined;
   importChat: DesktopImportPayload;
   listAppleMusicPlaylists: undefined;
+  listSpotifyPlaylists: undefined;
   openExternalUrl: DesktopOpenExternalUrlPayload;
   planUserRequest: DesktopUserRequestPlanPayload;
   playlistMessage: DesktopPlaylistMessagePayload;
   quarantineWorkspaceState: undefined;
   quit: undefined;
   readAppleMusicPlaylist: AppleMusicReadPlaylistPayload;
+  readSpotifyPlaylist: SpotifyReadPlaylistPayload;
   revealInFileManager: DesktopRevealPathPayload;
   saveLlmSetup: LLMSetupPayload;
   saveWorkspaceState: DesktopWorkspaceStatePayload;
   sendToAppleMusic: AppleMusicSendPayload;
+  sendToSpotify: SpotifySendPayload;
   setProviderSecret: SetProviderSecretPayload;
   deleteProviderSecret: DeleteProviderSecretPayload;
   testLlmSetup: LLMSetupPayload;
@@ -277,13 +362,19 @@ export type DesktopBackendPayloadMap = {
 
 export type DesktopBackendResultMap = {
   analyzePlaylist: AnalyzePlaylistResponse;
+  connectSpotify: SpotifyStatusResult;
+  disconnectSpotify: {
+    ok: true;
+  };
   exportPlaylist: DesktopExportResult;
   getAppleMusicStatus: AppleMusicStatusResult;
   getLlmSetup: LLMSetupResponse;
   getLogPath: DesktopLogPathResult;
+  getSpotifyStatus: SpotifyStatusResult;
   getWorkspaceState: DesktopWorkspaceStateReadResult;
   importChat: ImportChatResponse;
   listAppleMusicPlaylists: AppleMusicListPlaylistsResult;
+  listSpotifyPlaylists: SpotifyListPlaylistsResult;
   openExternalUrl: {
     ok: true;
   };
@@ -294,12 +385,14 @@ export type DesktopBackendResultMap = {
     ok: true;
   };
   readAppleMusicPlaylist: AppleMusicReadPlaylistResult;
+  readSpotifyPlaylist: SpotifyReadPlaylistResult;
   revealInFileManager: {
     ok: true;
   };
   saveLlmSetup: LLMSetupResponse;
   saveWorkspaceState: DesktopWorkspaceStateResponse;
   sendToAppleMusic: AppleMusicSendResult;
+  sendToSpotify: SpotifySendResult;
   setProviderSecret: SetProviderSecretResult;
   deleteProviderSecret: DeleteProviderSecretResult;
   testLlmSetup: LLMSetupTestResponse;

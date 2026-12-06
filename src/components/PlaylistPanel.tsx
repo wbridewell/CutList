@@ -8,16 +8,22 @@ import { createPlaylistHealth } from "@/components/playlist/playlistHealth";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { appCommandIds, dispatchAppCommand, exportCommandId, labelForCommand, registerAppCommand } from "@/lib/client/appCommands";
 import {
+  connectDesktopSpotify,
+  disconnectDesktopSpotify,
   getDesktopAppleMusicStatus,
+  getDesktopSpotifyStatus,
   openDesktopExternalUrl,
   revealDesktopPath,
-  sendDesktopToAppleMusic
+  sendDesktopToAppleMusic,
+  sendDesktopToSpotify
 } from "@/lib/client/desktopApi";
 import { downloadPlaylistExport } from "@/lib/client/desktopPlaylistBridge";
 import { isTauriApp } from "@/lib/client/tauriRuntime";
 import type {
   AppleMusicStatusResult,
-  AppleMusicUnmatchedTrack
+  AppleMusicUnmatchedTrack,
+  SpotifyStatusResult,
+  SpotifyUnmatchedTrack
 } from "@/lib/desktop/contracts";
 import { exportFormatRegistry } from "@/lib/playlist/io/exports";
 import type { PlaylistExportFormat } from "@/lib/playlist/io/exportFormats";
@@ -111,6 +117,13 @@ export function PlaylistPanel({
   const [appleMusicStatus, setAppleMusicStatus] = useState<AppleMusicStatusResult | null>(null);
   const [appleMusicBusy, setAppleMusicBusy] = useState(false);
   const [appleMusicUnmatched, setAppleMusicUnmatched] = useState<AppleMusicUnmatchedTrack[]>([]);
+  const [spotifyStatus, setSpotifyStatus] = useState<SpotifyStatusResult | null>(null);
+  const [spotifySetupOpen, setSpotifySetupOpen] = useState(false);
+  const [spotifyClientIdInput, setSpotifyClientIdInput] = useState("");
+  const [spotifyPublic, setSpotifyPublic] = useState(false);
+  const [spotifyBusy, setSpotifyBusy] = useState(false);
+  const [spotifyPlaylistUrl, setSpotifyPlaylistUrl] = useState<string | null>(null);
+  const [spotifyUnmatched, setSpotifyUnmatched] = useState<SpotifyUnmatchedTrack[]>([]);
 
   useEffect(() => {
     if (!outputsInspectorOpen || !isTauriApp()) {
@@ -119,7 +132,121 @@ export function PlaylistPanel({
     void getDesktopAppleMusicStatus()
       .then((status) => setAppleMusicStatus(status))
       .catch(() => setAppleMusicStatus(null));
+    void getDesktopSpotifyStatus()
+      .then((status) => {
+        setSpotifyStatus(status);
+        if (status.clientId) {
+          setSpotifyClientIdInput(status.clientId);
+        }
+      })
+      .catch(() => setSpotifyStatus(null));
   }, [outputsInspectorOpen]);
+
+  async function copySpotifyRedirectUri() {
+    const uri = spotifyStatus?.redirectUri ?? "http://127.0.0.1:43821/callback";
+    try {
+      await navigator.clipboard.writeText(uri);
+      setOutputStatus({ tone: "ok", message: `Copied ${uri} to the clipboard.` });
+    } catch {
+      setOutputStatus({ tone: "bad", message: `Copy ${uri} manually.` });
+    }
+  }
+
+  async function connectSpotify() {
+    if (spotifyBusy) {
+      return;
+    }
+    setSpotifyBusy(true);
+    setOutputStatus({ tone: "ok", message: "Opening Spotify sign-in in your browser..." });
+    try {
+      const nextStatus = await connectDesktopSpotify({ clientId: spotifyClientIdInput.trim() });
+      setSpotifyStatus(nextStatus);
+      setSpotifySetupOpen(false);
+      setOutputStatus({
+        tone: "ok",
+        message: `Connected Spotify as ${nextStatus.displayName ?? "your account"}.`
+      });
+    } catch (error) {
+      setOutputStatus({
+        tone: "bad",
+        message: error instanceof Error ? error.message : "Could not connect Spotify."
+      });
+    } finally {
+      setSpotifyBusy(false);
+    }
+  }
+
+  async function disconnectSpotify() {
+    if (spotifyBusy) {
+      return;
+    }
+    setSpotifyBusy(true);
+    setOutputStatus(null);
+    try {
+      await disconnectDesktopSpotify();
+      setSpotifyStatus((current) => ({
+        configured: false,
+        connected: false,
+        clientId: null,
+        displayName: null,
+        redirectUri: current?.redirectUri ?? "http://127.0.0.1:43821/callback"
+      }));
+      setSpotifyPlaylistUrl(null);
+      setSpotifyUnmatched([]);
+      setOutputStatus({ tone: "ok", message: "Disconnected Spotify and removed tokens from your keychain." });
+    } catch (error) {
+      setOutputStatus({
+        tone: "bad",
+        message: error instanceof Error ? error.message : "Could not disconnect Spotify."
+      });
+    } finally {
+      setSpotifyBusy(false);
+    }
+  }
+
+  async function sendToSpotify() {
+    if (playlist.tracks.length === 0 || spotifyBusy) {
+      return;
+    }
+    setSpotifyBusy(true);
+    setOutputStatus(null);
+    setSpotifyPlaylistUrl(null);
+    setSpotifyUnmatched([]);
+    try {
+      const result = await sendDesktopToSpotify({
+        playlistTitle: playlist.title ?? "The CutList Playlist",
+        playlistDescription: playlist.mood ?? playlist.arc ?? null,
+        isPublic: spotifyPublic,
+        tracks: playlist.tracks.map((track) => ({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          isrc: track.isrcs?.[0] ?? null,
+          spotifyId: track.source === "spotify" ? track.sourceId : null
+        }))
+      });
+      setSpotifyPlaylistUrl(result.playlistUrl);
+      setSpotifyUnmatched(result.unmatchedTracks);
+      if (result.unmatchedTracks.length === 0) {
+        setOutputStatus({
+          tone: "ok",
+          message: `Published "${result.playlistName}" to Spotify with ${result.matchedCount} track${result.matchedCount === 1 ? "" : "s"}.`
+        });
+      } else {
+        setOutputStatus({
+          tone: "ok",
+          message: `Published "${result.playlistName}" to Spotify with ${result.matchedCount} track${result.matchedCount === 1 ? "" : "s"}. ${result.unmatchedTracks.length} track${result.unmatchedTracks.length === 1 ? "" : "s"} could not be matched.`
+        });
+      }
+    } catch (error) {
+      setOutputStatus({
+        tone: "bad",
+        message: error instanceof Error ? error.message : "Failed to publish playlist to Spotify."
+      });
+    } finally {
+      setSpotifyBusy(false);
+    }
+  }
 
   async function openAppleMusicTrack(rawUrl: string) {
     try {
@@ -602,6 +729,150 @@ export function PlaylistPanel({
                               Open in Music
                             </button>
                           ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {spotifyStatus ? (
+              <div className="shelf-block form apple-music-panel">
+                <div className="drawer-panel-head">
+                  <h4>Spotify</h4>
+                  <span className={spotifyStatus.connected ? "chip chip-success" : "chip"}>
+                    {spotifyStatus.connected ? `Connected as ${spotifyStatus.displayName ?? "Spotify user"}` : "Not connected"}
+                  </span>
+                </div>
+                {spotifyStatus.connected ? (
+                  <>
+                    <p className="drawer-note">
+                      Matches each verified track against Spotify&apos;s full catalog (preferring exact ISRC) and creates a new playlist in your account.
+                    </p>
+                    <label className="field">
+                      <span style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                        <input
+                          type="checkbox"
+                          checked={spotifyPublic}
+                          disabled={spotifyBusy}
+                          onChange={(event) => setSpotifyPublic(event.target.checked)}
+                        />
+                        Make Spotify playlist public
+                      </span>
+                    </label>
+                    <div className="playlist-output-actions">
+                      <button
+                        className="button-primary button-compact"
+                        type="button"
+                        disabled={playlist.tracks.length === 0 || spotifyBusy}
+                        onClick={() => void sendToSpotify()}
+                      >
+                        {spotifyBusy ? "Publishing..." : "Send to Spotify"}
+                      </button>
+                      {spotifyPlaylistUrl ? (
+                        <button
+                          className="button-secondary button-compact"
+                          type="button"
+                          onClick={() => void openDesktopExternalUrl({ url: spotifyPlaylistUrl })}
+                        >
+                          Open in Spotify
+                        </button>
+                      ) : null}
+                      <button
+                        className="button-secondary button-compact"
+                        type="button"
+                        disabled={spotifyBusy}
+                        onClick={() => void disconnectSpotify()}
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="drawer-note">
+                      Connect with your own Spotify Developer app (requires an active Spotify Premium account; no extra developer fee, and tokens stay in your OS keychain).
+                    </p>
+                    <div className="playlist-output-actions">
+                      <button
+                        className="button-primary button-compact"
+                        type="button"
+                        disabled={spotifyBusy}
+                        onClick={() => setSpotifySetupOpen((current) => !current)}
+                      >
+                        {spotifySetupOpen ? "Hide Spotify setup" : "Connect Spotify"}
+                      </button>
+                    </div>
+                    {spotifySetupOpen ? (
+                      <div className="playlist-support-block">
+                        <strong>3-step free Spotify setup (~2 minutes)</strong>
+                        <ol className="drawer-note">
+                          <li>
+                            Open the Spotify Developer Dashboard and click <strong>Create app</strong> (select <strong>Web API</strong>).
+                          </li>
+                          <li>
+                            Add this exact Redirect URI in your Spotify app settings:
+                          </li>
+                          <li>
+                            Paste your Spotify <strong>Client ID</strong> below and click <strong>Sign in with Spotify</strong>.
+                          </li>
+                        </ol>
+                        <div className="playlist-output-actions">
+                          <button
+                            className="button-secondary button-compact"
+                            type="button"
+                            onClick={() => void openDesktopExternalUrl({ url: "https://developer.spotify.com/dashboard" })}
+                          >
+                            Open Spotify Dashboard
+                          </button>
+                          <button
+                            className="button-secondary button-compact"
+                            type="button"
+                            onClick={() => void copySpotifyRedirectUri()}
+                          >
+                            Copy Redirect URI
+                          </button>
+                        </div>
+                        <label className="field">
+                          <span>Redirect URI</span>
+                          <input readOnly value={spotifyStatus.redirectUri} />
+                        </label>
+                        <label className="field">
+                          <span>Spotify Client ID</span>
+                          <input
+                            value={spotifyClientIdInput}
+                            disabled={spotifyBusy}
+                            onChange={(event) => setSpotifyClientIdInput(event.target.value)}
+                            placeholder="Paste 32-character Client ID"
+                          />
+                        </label>
+                        <div className="playlist-output-actions">
+                          <button
+                            className="button-primary button-compact"
+                            type="button"
+                            disabled={spotifyBusy || spotifyClientIdInput.trim().length < 16}
+                            onClick={() => void connectSpotify()}
+                          >
+                            {spotifyBusy ? "Waiting for browser sign-in..." : "Sign in with Spotify"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+                {spotifyUnmatched.length > 0 ? (
+                  <div className="playlist-support-block">
+                    <div className="apple-music-unmatched-header">
+                      <strong>Unmatched on Spotify</strong>
+                      <span className="chip">{spotifyUnmatched.length}</span>
+                    </div>
+                    <ul className="apple-music-unmatched-list">
+                      {spotifyUnmatched.map((track) => (
+                        <li className="apple-music-unmatched-row" key={`${track.artist}:${track.title}`}>
+                          <div className="apple-music-unmatched-track">
+                            <span className="apple-music-unmatched-title" title={track.title}>{track.title}</span>
+                            <span className="apple-music-unmatched-artist" title={track.artist}>{track.artist}</span>
+                          </div>
                         </li>
                       ))}
                     </ul>
